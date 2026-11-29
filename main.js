@@ -673,7 +673,7 @@ ipcMain.handle('zoom-choose-installer', async () => {
       await fd.read(head, 0, 4, 0);
     } finally { await fd.close(); }
   } catch (err) {
-    console.warn(`[zoom-installer] could not read the selected file: ${(err && err.code) || 'error'} ${(err && err.message) || ''}`);
+    appLog.warn('zoom-installer.unreadable', { stage: 'read', error: err });
     return { ok: false, message: messages.zoomInstallerRefusal('unreadable') };
   }
   if (!zoomDetect.hasMsiMagic(head)) {
@@ -732,7 +732,7 @@ ipcMain.handle('zoom-choose-installer', async () => {
   if (!template) {
     const perr = ((/^MSI_TEMPLATE_ERROR=(.*)$/m.exec(archProbe.stdout) || [])[1] || '').trim();
     // The raw PowerShell exception text goes to the log only.
-    console.warn(`[zoom-installer] could not read the installer architecture: ${perr || 'no detail'}`);
+    appLog.warn('zoom-installer.architecture-unreadable', { error: perr || 'no detail' });
     return { ok: false, message: messages.zoomInstallerRefusal('architecture', "The installer's architecture could not be read.") };
   }
   const osArch = process.env.PROCESSOR_ARCHITEW6432 || process.env.PROCESSOR_ARCHITECTURE || '';
@@ -747,7 +747,7 @@ ipcMain.handle('zoom-choose-installer', async () => {
   try {
     sha256 = await sha256File(file);
   } catch (err) {
-    console.warn(`[zoom-installer] could not hash the selected file: ${(err && err.code) || 'error'} ${(err && err.message) || ''}`);
+    appLog.warn('zoom-installer.unreadable', { stage: 'hash', error: err });
     return { ok: false, message: messages.zoomInstallerRefusal('unreadable') };
   }
   pendingInstaller = { path: file, sha256 };
@@ -772,7 +772,7 @@ ipcMain.handle('zoom-run-installer', async () => {
       return { started: false, message: messages.zoomInstallerRefusal('changed') };
     }
   } catch (err) {
-    console.warn(`[zoom-installer] could not re-hash the selected file before launch: ${(err && err.code) || 'error'} ${(err && err.message) || ''}`);
+    appLog.warn('zoom-installer.unreadable', { stage: 're-hash', error: err });
     return { started: false, message: messages.zoomInstallerRefusal('unreadable') };
   }
 
@@ -1224,7 +1224,7 @@ process.on('uncaughtException', (err) => {
   }
   console.error('FATAL uncaughtException:', (err && err.stack) || err);
   // The technical detail goes to the sanitized app log only, never into the dialog.
-  try { updaterLog.error('fatal.uncaught-exception', { error: err }); } catch (_) { /* the console line above remains */ }
+  try { appLog.error('fatal.uncaught-exception', { error: err }); } catch (_) { /* the console line above remains */ }
   const childrenStopped = killActiveChildren();
   if (!fatalDialogShown) {
     fatalDialogShown = true;

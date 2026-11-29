@@ -93,7 +93,7 @@ function unexpectedFixFailure() {
 const FATAL_ERROR_RECOVERY =
   'Start 1132 Fixer again. If this keeps happening, use Feedback & Report after the restart, or report it at\n' +
   'https://github.com/1132-Fixer/windows/issues\n\n' +
-  'The technical detail was saved to the app log (logs\\updater.log in the 1132 Fixer data folder).';
+  'The technical detail was saved to the app log (logs\\app.log in the 1132 Fixer data folder).';
 
 // Environment scan failed outright (the IPC threw) — shown as the single
 // checklist row. Most common real cause: the app is not elevated.

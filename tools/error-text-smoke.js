@@ -73,7 +73,9 @@ console.log('error-text-smoke: wiring (main.js, renderer.js)');
   const dialogArgs = dStart >= 0 ? fatal.slice(dStart, fatal.indexOf(');', dStart)) : '';
   check(dialogArgs.length > 0 && /messages\.FATAL_ERROR_RECOVERY/.test(dialogArgs), 'fatal dialog uses the fixed recovery text');
   check(!/err\b[^\n]*\.(message|stack)|\$\{\s*err|String\(\s*err/.test(dialogArgs), 'fatal dialog passes no error text');
-  check(/updaterLog\.error\('fatal\.uncaught-exception', \{ error: err \}\)/.test(fatal), 'fatal error detail goes to the sanitized app log');
+  check(/appLog\.error\('fatal\.uncaught-exception', \{ error: err \}\)/.test(fatal), 'fatal error detail goes to the sanitized app log (app.log)');
+  check(/const appLog = createUpdaterLog\(\{ file: path\.join\(app\.getPath\('userData'\), 'logs', 'app\.log'\)/.test(main) &&
+    /logs\\\\app\.log/.test(m.FATAL_ERROR_RECOVERY.replace(/\\/g, '\\\\')), 'the log the dialog names is the file appLog writes');
 
   // Behaviour: run the real handler with a canary error (same VM pattern as repair-flow-safety-smoke).
   const vm = require('vm');
@@ -84,7 +86,7 @@ console.log('error-text-smoke: wiring (main.js, renderer.js)');
     helperSettingsCustodyUnverified: false, fatalDialogShown: false, messages: m,
     console: { error() {}, warn() {} },
     dialog: { showErrorBox: (title, body) => { shown.push(`${title}\n${body}`); } },
-    updaterLog: { error: (name, data) => { logged.push({ name, data }); } },
+    appLog: { error: (name, data) => { logged.push({ name, data }); } },
     killActiveChildren: () => true,
     process: { on: (_name, fn) => { handler = fn; } },
     app: { exit() {} }
@@ -99,10 +101,13 @@ console.log('error-text-smoke: wiring (main.js, renderer.js)');
 
   check(!/zoomInstallerRefusal\([^)]*\b(err|perr)\b/.test(main), 'main.js passes no error object, message or PowerShell exception text to an installer refusal');
   check(/zoomInstallerRefusal\('architecture', "The installer's architecture could not be read\."\)/.test(main) &&
-    /\[zoom-installer\] could not read the installer architecture: \$\{perr \|\| 'no detail'\}/.test(main),
-  'architecture probe failure: fixed text on the card, PowerShell exception text in the log');
+    /appLog\.warn\('zoom-installer\.architecture-unreadable', \{ error: perr \|\| 'no detail' \}\)/.test(main),
+  'architecture probe failure: fixed text on the card, PowerShell exception text in app.log');
   check((main.match(/zoomInstallerRefusal\('unreadable'\)/g) || []).length === 3, 'the three unreadable refusals in main.js carry no detail');
-  check((main.match(/\[zoom-installer\] could not (read|hash|re-hash) the selected file/g) || []).length === 3, 'each unreadable refusal logs its raw error');
+  for (const stage of ['read', 'hash', 're-hash']) {
+    check(main.includes(`appLog.warn('zoom-installer.unreadable', { stage: '${stage}', error: err });`),
+      `unreadable refusal (${stage}) writes its raw error to app.log`);
+  }
 
   check(!/zoomInstallerRefusal\([^)]*\berr\b/.test(renderer), 'renderer.js passes no error to an installer refusal');
   check(/zrSetState\(zoomInstallerRefusal\(null\)\)/.test(renderer), 'renderer installer catch shows fixed text');
