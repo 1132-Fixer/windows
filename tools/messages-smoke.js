@@ -45,8 +45,9 @@ console.log('messages-smoke: fix/scan/shortcut failures');
   const msg = m.unexpectedFixFailure(new Error('boom detail'));
   check(msg.includes('Completed changes may remain') && msg.includes('Check again') &&
     !msg.includes('safe to run'), 'unexpected failure preserves partial-state uncertainty and requires a check');
-  check(msg.includes('boom detail'), 'unexpected failure keeps detail for support');
-  check(m.unexpectedFixFailure(null).length > 20, 'unexpected failure works without an error object');
+  check(!msg.includes('boom detail'), 'unexpected failure never shows the raw error (it goes to the log)');
+  check(/Copy error details|Feedback & Report/.test(msg), 'unexpected failure gives a recovery action');
+  check(m.unexpectedFixFailure(null) === msg, 'unexpected failure text is fixed, with or without an error object');
 }
 {
   const msg = m.scanFailureMessage(new Error('ipc dead'));

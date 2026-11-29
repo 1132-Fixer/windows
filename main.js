@@ -673,7 +673,8 @@ ipcMain.handle('zoom-choose-installer', async () => {
       await fd.read(head, 0, 4, 0);
     } finally { await fd.close(); }
   } catch (err) {
-    return { ok: false, message: messages.zoomInstallerRefusal('unreadable', err && err.message) };
+    console.warn(`[zoom-installer] could not read the selected file: ${(err && err.code) || 'error'} ${(err && err.message) || ''}`);
+    return { ok: false, message: messages.zoomInstallerRefusal('unreadable') };
   }
   if (!zoomDetect.hasMsiMagic(head)) {
     return { ok: false, message: messages.zoomInstallerRefusal('not_msi_magic') };
@@ -730,7 +731,9 @@ ipcMain.handle('zoom-choose-installer', async () => {
   const template = ((/^MSI_TEMPLATE=(.*)$/m.exec(archProbe.stdout) || [])[1] || '').trim();
   if (!template) {
     const perr = ((/^MSI_TEMPLATE_ERROR=(.*)$/m.exec(archProbe.stdout) || [])[1] || '').trim();
-    return { ok: false, message: messages.zoomInstallerRefusal('architecture', `The installer's architecture could not be read${perr ? ` (${perr})` : ''}.`) };
+    // The raw PowerShell exception text goes to the log only.
+    console.warn(`[zoom-installer] could not read the installer architecture: ${perr || 'no detail'}`);
+    return { ok: false, message: messages.zoomInstallerRefusal('architecture', "The installer's architecture could not be read.") };
   }
   const osArch = process.env.PROCESSOR_ARCHITEW6432 || process.env.PROCESSOR_ARCHITECTURE || '';
   const cmp = zoomDetect.archCompare(template, osArch);
@@ -744,7 +747,8 @@ ipcMain.handle('zoom-choose-installer', async () => {
   try {
     sha256 = await sha256File(file);
   } catch (err) {
-    return { ok: false, message: messages.zoomInstallerRefusal('unreadable', err && err.message) };
+    console.warn(`[zoom-installer] could not hash the selected file: ${(err && err.code) || 'error'} ${(err && err.message) || ''}`);
+    return { ok: false, message: messages.zoomInstallerRefusal('unreadable') };
   }
   pendingInstaller = { path: file, sha256 };
   return { ok: true, fileName: path.basename(file) };
@@ -768,7 +772,8 @@ ipcMain.handle('zoom-run-installer', async () => {
       return { started: false, message: messages.zoomInstallerRefusal('changed') };
     }
   } catch (err) {
-    return { started: false, message: messages.zoomInstallerRefusal('unreadable', err && err.message) };
+    console.warn(`[zoom-installer] could not re-hash the selected file before launch: ${(err && err.code) || 'error'} ${(err && err.message) || ''}`);
+    return { started: false, message: messages.zoomInstallerRefusal('unreadable') };
   }
 
   let settled = false;
@@ -1218,6 +1223,8 @@ process.on('uncaughtException', (err) => {
     return;
   }
   console.error('FATAL uncaughtException:', (err && err.stack) || err);
+  // The technical detail goes to the sanitized app log only, never into the dialog.
+  try { updaterLog.error('fatal.uncaught-exception', { error: err }); } catch (_) { /* the console line above remains */ }
   const childrenStopped = killActiveChildren();
   if (!fatalDialogShown) {
     fatalDialogShown = true;
@@ -1228,9 +1235,7 @@ process.on('uncaughtException', (err) => {
           ? 'The app has to close. An interrupted repair can leave partial changes. Restart Windows, then let the app check the account and profile before attempting repair again.\n\n'
           : 'Windows did not confirm that the active repair process tree stopped. ' +
             'The app will stay open and will not start another repair. After Windows confirms the process has ended, close the app and restart it.\n\n') +
-        'Start 1132 Fixer again. If this keeps happening, report it at\n' +
-        'https://github.com/1132-Fixer/windows/issues\n\n' +
-        `Detail for support: ${(err && err.message) || err}`
+        messages.FATAL_ERROR_RECOVERY
       );
     } catch (_) { /* dialog itself failed — the console line above remains */ }
   }

@@ -81,11 +81,19 @@ function friendlyError(code) {
 
 // The fix flow threw before returning a result (IPC or renderer helper).
 // An interrupted repair is not proof of either rollback or safe repetition.
-function unexpectedFixFailure(err) {
-  const detail = err && err.message ? String(err.message) : '';
-  return 'The fix stopped before it could finish. Completed changes may remain. Use Check again before another repair.' +
-    (detail ? ` If this keeps happening, send us this detail with Feedback & Report: ${detail}` : '');
+// It takes no error: the raw message goes to the log only (renderer.js
+// writes it there), never into this user-facing text.
+function unexpectedFixFailure() {
+  return 'The fix stopped before it could finish. Completed changes may remain. Use Check again before another repair. ' +
+    'If this keeps happening, use Copy error details or Feedback & Report; the technical detail is in the log.';
 }
+
+// Fatal main-process error dialog (main.js uncaughtException). Fixed text
+// with recovery actions; the raw error goes to the sanitized app log only.
+const FATAL_ERROR_RECOVERY =
+  'Start 1132 Fixer again. If this keeps happening, use Feedback & Report after the restart, or report it at\n' +
+  'https://github.com/1132-Fixer/windows/issues\n\n' +
+  'The technical detail was saved to the app log (logs\\updater.log in the 1132 Fixer data folder).';
 
 // Environment scan failed outright (the IPC threw) — shown as the single
 // checklist row. Most common real cause: the app is not elevated.
@@ -751,7 +759,7 @@ if (typeof module !== 'undefined' && module.exports) {
     DISCOVERY,
     CHECK_ORDER,
     WINDOWS_TOOLS,
-    FRIENDLY_ERRORS, friendlyError, unexpectedFixFailure, scanFailureMessage,
+    FRIENDLY_ERRORS, friendlyError, unexpectedFixFailure, FATAL_ERROR_RECOVERY, scanFailureMessage,
     shortcutFailureMessage, HKU_STATES, FRAME_SERVER_STATES, describeHku,
     describeFrameServer, receiptStatusFor, describeUnrecognized,
     ZOOM_RECOVERY, zoomRecoveryTechDetails, zoomInstallerRefusal,
