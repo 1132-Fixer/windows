@@ -908,7 +908,9 @@ zrChooseBtn.addEventListener('click', async () => {
     }
     // Picker canceled: no state change — nothing happened, nothing claimed.
   } catch (err) {
-    zrSetState(zoomInstallerRefusal(null, err && err.message));
+    // The raw error goes to the log buffer only; the card shows fixed text.
+    addFileItem(`Zoom installer check failed: ${(err && err.message) || 'no detail'}`, 'failed');
+    zrSetState(zoomInstallerRefusal(null));
   } finally {
     zrChooseBusy = false;
     zrChooseBtn.disabled = false;
@@ -1221,11 +1223,13 @@ async function runFix() {
   } catch (err) {
     // The fix IPC (or a renderer helper it calls) threw. Surface it instead
     // of dying as a silent unhandled rejection.
+    // The raw error goes to the log buffer only; the notice shows fixed text.
     addEmptyLine();
-    addFileItem(`FIX FAILED: ${unexpectedFixFailure(err)}`, 'failed');
+    addFileItem(`FIX FAILED: ${unexpectedFixFailure()}`, 'failed');
+    addFileItem(`  Detail: ${(err && err.message) || 'none reported'}`, 'failed');
     finalizeStages('fail');
     setStatus('error', 'Something went wrong');
-    showNoticePane('err', WIZARD.FAIL_TITLE, unexpectedFixFailure(err));
+    showNoticePane('err', WIZARD.FAIL_TITLE, unexpectedFixFailure());
     setActions({ rescan: true, details: true, support: true, copyErr: true });
   } finally {
     // Always release the run lock — the outcome branches above own the
