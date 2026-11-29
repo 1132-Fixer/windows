@@ -44,7 +44,7 @@ body.compact-shell-enabled #wizChecking .wiz-checks { display: none; }
   height: 28px;
   margin-top: var(--s-6);
   border: 2px solid var(--border-strong);
-  border-top-color: var(--accent);
+  border-top-color: var(--accent-text);
   border-radius: 50%;
   animation: compact-spin 900ms linear infinite;
 }
