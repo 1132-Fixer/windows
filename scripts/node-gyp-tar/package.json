@@ -1,0 +1,9 @@
+{
+  "name": "fixer-node-gyp-tar",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.cjs",
+  "dependencies": {
+    "upstream-tar": "npm:tar@8.0.2"
+  }
+}
