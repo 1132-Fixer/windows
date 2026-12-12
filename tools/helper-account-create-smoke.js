@@ -71,9 +71,12 @@ function New-LocalUser {
   return $created
 }
 function Add-LocalGroupMember {
-  [CmdletBinding()]param([Security.Principal.SecurityIdentifier]$SID, [Security.Principal.SecurityIdentifier[]]$Member)
+  # The inbox cmdlet takes LocalPrincipal[] for -Member and cannot convert a
+  # bare SecurityIdentifier, so the fixture refuses one too.
+  [CmdletBinding()]param([Security.Principal.SecurityIdentifier]$SID, [object[]]$Member)
   [Console]::Out.WriteLine('FIXTURE_CALL=Add-LocalGroupMember')
-  if ($SID.Value -cne 'S-1-5-32-545' -or $Member.Count -ne 1 -or $Member[0].Value -cne $script:sid) { throw 'fixture group identity differs' }
+  if ($Member.Count -ne 1 -or $Member[0] -is [Security.Principal.SecurityIdentifier]) { throw 'Cannot bind parameter Member' }
+  if ($SID.Value -cne 'S-1-5-32-545' -or $Member[0].SID.Value -cne $script:sid) { throw 'fixture group identity differs' }
   if ($script:mode -eq 'add-error') { throw 'fixture membership failed' }
   $script:added = $true
 }
