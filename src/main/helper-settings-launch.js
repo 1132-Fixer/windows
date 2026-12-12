@@ -31,7 +31,7 @@ try {
   finally { $character = $null; [Array]::Clear($chars, 0, $chars.Length) }
   $pw.MakeReadOnly()
   $credential = [System.Management.Automation.PSCredential]::new(
-    ([Environment]::MachineName + '\${literal(helperUser)}'), $pw)
+    ([Environment]::MachineName + '${'\\'}${literal(helperUser)}'), $pw)
   # Parent-owned data files never contain credentials or executable temp paths.
   $inPath = [IO.Path]::GetTempFileName()
   [IO.File]::WriteAllBytes($inPath, [Convert]::FromBase64String('${inputBytes}'))
