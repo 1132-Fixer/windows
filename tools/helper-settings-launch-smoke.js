@@ -34,14 +34,14 @@ $script:recordPath = '${escape(record)}'
 $script:record = @{ kills = 0; disposed = $false; calls = 0; outputs = @() }
 function Start-Process {
   [CmdletBinding()]
-  param($FilePath, $ArgumentList, $Credential, [switch]$LoadUserProfile, $WindowStyle,
+  param($FilePath, $ArgumentList, $WorkingDirectory, $Credential, [switch]$LoadUserProfile, $WindowStyle,
     [switch]$PassThru, $RedirectStandardInput, $RedirectStandardOutput, $RedirectStandardError)
   $script:record.outputs = @($RedirectStandardInput, $RedirectStandardOutput, $RedirectStandardError)
   if ($script:scenario -eq 'launch-failure') {
     $script:record | ConvertTo-Json -Compress | Set-Content -LiteralPath $script:recordPath
     throw 'synthetic launch failure'
   }
-  if (-not $LoadUserProfile -or $WindowStyle -cne 'Hidden' -or
+  if (-not $LoadUserProfile -or $WindowStyle -cne 'Hidden' -or $WorkingDirectory -cne [Environment]::SystemDirectory -or
       @($ArgumentList).Count -ne 4 -or $ArgumentList[2] -cne '-EncodedCommand' -or
       ($FilePath.Length + ($ArgumentList -join ' ').Length + 4) -ge 1024 -or
       [IO.File]::ReadAllText($RedirectStandardInput) -cne "Write-Output 'fixture'") { throw 'unsafe adapter contract' }
