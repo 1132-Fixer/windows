@@ -105,6 +105,17 @@ Export-ModuleMember -Function $exports
 
 async function main() {
   const password = generateHelperPassword();
+  // Real-Windows regressions that fake cmdlets cannot show: an inherited
+  // PowerShell 7 module path, and progress records on a redirected stderr.
+  const inbox = "$env:PSModulePath = Join-Path $PSHOME 'Modules'";
+  if (!require('../src/main/windows-tools').prepareScript('').includes(inbox) ||
+      !require('../helper-credential').launcherScriptContent('user1', 'C:\\z\\Zoom.exe', 'C:\\z').includes(inbox)) {
+    throw new Error('repair scripts must load inbox modules only');
+  }
+  if (!require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'main', 'helper-settings.js'), 'utf8')
+    .includes("$global:ProgressPreference = 'SilentlyContinue'")) {
+    throw new Error('helper settings script must silence progress output');
+  }
   const script = profileSafety.accountCreateScript('user1', password);
   check(!/net\.exe|Start-Process|Process\]::Start/.test(script), 'production account-create script has no native descendant or plaintext-password fallback');
   check(script.includes("(Join-Path $PSHOME 'Modules\\Microsoft.PowerShell.LocalAccounts')"),
