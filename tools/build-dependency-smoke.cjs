@@ -73,6 +73,28 @@ async function run() {
   assert.equal(child.status, 0, child.stderr);
   assert.deepEqual(JSON.parse(child.stdout), args);
   console.log('PASS electron-builder child process preserves arguments');
+
+  if (process.platform === 'win32') {
+    // cross-spawn escapes batch-file arguments; a direct node launch skips that path.
+    const batchRoot = await fs.mkdtemp(path.join(tempRoot, 'fixer-batch-args '));
+    try {
+      const batch = path.join(batchRoot, 'echo args.cmd');
+      const sentinel = path.join(batchRoot, 'injected.txt');
+      await fs.writeFile(batch, `@echo off\r\n"${process.execPath}" -p "JSON.stringify(process.argv.slice(1))" -- %*\r\n`);
+      const batchArgs = ['two words', `a & echo X > "${sentinel}"`, '"quoted" ^caret', '%FIXER_BATCH_PROBE%', '!bang!'];
+      const batchChild = crossSpawn.sync(batch, batchArgs, {
+        encoding: 'utf8', timeout: 8000, windowsHide: true,
+        env: { ...process.env, FIXER_BATCH_PROBE: 'EXPANDED' },
+      });
+      assert.ifError(batchChild.error);
+      assert.equal(batchChild.status, 0, batchChild.stderr);
+      assert.deepEqual(JSON.parse(batchChild.stdout), batchArgs);
+      await assert.rejects(fs.access(sentinel), { code: 'ENOENT' });
+      console.log('PASS electron-builder batch-file launch keeps metacharacters literal');
+    } finally {
+      await fs.rm(batchRoot, { recursive: true });
+    }
+  }
 }
 
 run().catch(error => {

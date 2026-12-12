@@ -30,6 +30,10 @@ function extract(options, files) {
       extraction.then(() => callback(error), failure => callback(error ?? failure));
     },
   });
+  // Tar closes its input iterator before it rejects extraction, so an error can
+  // arrive after the iterator removed its own listener. Keep one persistent
+  // handler that forwards every input error to the sink.
+  input.on('error', error => sink.destroy(error));
   extraction.catch(error => sink.destroy(error));
   return sink;
 }
