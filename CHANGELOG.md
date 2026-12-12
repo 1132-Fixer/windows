@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [6.5.0] - 2026-11-23
 
+- Fixed: the repair no longer stops with "The new helper account could not be
+  verified" after creating the account. Adding it to the Users group failed.
+- Fixed: the repair now sets up the new helper account's Zoom settings. It used
+  the wrong account name, and it read Windows progress messages as errors.
+- Fixed: removing the old helper profile no longer fails when the app is started
+  from a PowerShell 7 window. Repair scripts now load only Windows' own modules.
+
 6.5.0 is the first release after 6.4.0. Version 6.4.1 was prepared but never
 published, so 6.5.0 also contains every change listed under 6.4.1 below.
 

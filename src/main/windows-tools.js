@@ -141,6 +141,10 @@ const PS_STDIN_ARGS = Object.freeze([
 ]);
 
 const PS_TOOL_PREAMBLE = [
+  // Inbox modules only. Started from PowerShell 7, Windows PowerShell inherits
+  // its module path and then cannot load Microsoft.PowerShell.Security; a user
+  // module folder must never feed an elevated script either.
+  "$env:PSModulePath = Join-Path $PSHOME 'Modules'",
   'function Resolve-FixerTool([string]$Name) {',
   `  $allowed = @(${WINDOWS_TOOLS.map(name => `'${name}'`).join(', ')})`,
   "  if ($Name -cnotin $allowed) { throw 'Windows tool is not supported.' }",

@@ -41,7 +41,7 @@ function Start-Process {
     $script:record | ConvertTo-Json -Compress | Set-Content -LiteralPath $script:recordPath
     throw 'synthetic launch failure'
   }
-  if (-not $LoadUserProfile -or $WindowStyle -cne 'Hidden' -or $WorkingDirectory -cne [Environment]::SystemDirectory -or
+  if ($Credential.UserName -cne ([Environment]::MachineName + '\user1') -or -not $LoadUserProfile -or $WindowStyle -cne 'Hidden' -or $WorkingDirectory -cne [Environment]::SystemDirectory -or
       @($ArgumentList).Count -ne 4 -or $ArgumentList[2] -cne '-EncodedCommand' -or
       ($FilePath.Length + ($ArgumentList -join ' ').Length + 4) -ge 1024 -or
       [IO.File]::ReadAllText($RedirectStandardInput) -cne "Write-Output 'fixture'") { throw 'unsafe adapter contract' }

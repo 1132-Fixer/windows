@@ -23,7 +23,10 @@ function buildHelperSettingsScript({ expectedSid, expectedProfilePath, firstRunC
       typeof nonce !== 'string' || !/^[a-f0-9]{32}$/.test(nonce)) {
     throw new TypeError('Helper settings require one exact identity, trusted source paths and invocation nonce.');
   }
+  // A new account's first module load writes progress records to a redirected
+  // stderr, and the launcher treats any stderr text as an unverified result.
   return String.raw`
+$global:ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'Stop'
 function Get-FixerHelperSettingsIdentity {
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
