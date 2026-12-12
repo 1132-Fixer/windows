@@ -210,11 +210,11 @@ const EXPECTED_SUPPORT_ENDPOINT = expectedEndpointUrl ? expectedEndpointUrl.href
 const EXPECTED_CONFIG_REVISION = normalizeSha256(argOf('--expected-config-revision', ''));
 const OPERATOR_ATTESTATION = loadOperatorAttestation(argOf('--operator-attestation', ''));
 
-// Startup contract: the renderer gives the scan SCAN_DEADLINE_MS (90 s) and then
+// Startup contract: the renderer gives the scan SCAN_DEADLINE_MS (150 s) and then
 // must leave Checking by itself. The margin covers a slow window; a freeze still
 // fails.
 const WINDOW_DEADLINE_MS = 30000;
-const CHECKING_DEADLINE_MS = 100000;
+const CHECKING_DEADLINE_MS = 160000;
 const DISCLOSURE = 'Independent project. Not affiliated with Zoom.';
 const TERMINAL_STATES = ['success', 'error', 'notice', 'cancelled', 'blocked', 'ready'];
 

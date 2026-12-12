@@ -500,7 +500,11 @@ function classify(script) {
     const deadline = Number((/const SCAN_DEADLINE_MS = (\d+);/.exec(renderer) || [])[1]);
     const steps = require('../src/main/startup-scan').STEP_LIMITS_MS;
     check(steps.WINDOWS_CHECKS >= 40000 && steps.ACCOUNT_PROBE >= 40000, 'each scan step allows a slow PowerShell start (at least 40 s)');
-    check(deadline >= Math.max(steps.WINDOWS_CHECKS, steps.ACCOUNT_PROBE) + 30000, 'the window deadline exceeds the longest step plus worker shutdown time');
+    // Serial chain in preflightCheck: elevation 5 s, operator identity 60 s,
+    // Zoom registry lookup (tool-check limit), each plus a 10 s tree kill.
+    const chain = 5000 + 60000 + steps.WINDOWS_CHECKS + 3 * 10000;
+    check(deadline >= chain, 'the window deadline exceeds the longest serial chain of scan workers plus worker shutdown time');
+    check(/const probe = await runPSCapture\(`[\s\S]*?Uninstall[\s\S]*?`, \{ timeoutMs: startupScan\.STEP_LIMITS_MS\.WINDOWS_CHECKS \}\);/.test(main), 'the Zoom registry lookup uses the scan step limit, not a shorter one');
     check(/if \(generation !== scanGeneration\) return;/.test(renderer), 'a stale scan answer is dropped instead of repainting');
     check(/if \(startupSequenceInFlight\) return;/.test(renderer), 'a second "Try again" does not start a parallel startup sequence');
     check(/createSingleFlight\(/.test(main) && /ipcMain\.handle\('preflight-scan', \(\) => runPreflightScan\(\)\)/.test(main), 'main serves the scan through the single-flight wrapper');
