@@ -266,7 +266,7 @@ function repairHarness(options = {}) {
         return probe('FIXER_PROFILE_IDLE_V1=' + OLD_SID);
       }
       if (script.includes('FIXER_HELPER_INITIAL_DRAIN_V1=')) {
-        return probe('FIXER_HELPER_INITIAL_DRAIN_V1=CLEAR');
+        return options.initialDrainResult || probe('FIXER_HELPER_INITIAL_DRAIN_V1=CLEAR');
       }
       if (script.includes('FIXER_HELPER_FINAL_DRAIN_V1=')) {
         state.finalDrainAttempts++;
@@ -577,9 +577,25 @@ async function main() {
       blocked.state.createAttempts === 0,
     'an unproved exact-SID disable starts no final drain or destructive cleanup');
   }
+  for (const [name, initialDrainResult] of [
+    ['residual', probe('FIXER_HELPER_INITIAL_DRAIN_V1=RESIDUAL', { code: 1 })],
+    ['residual with a zero exit', probe('FIXER_HELPER_INITIAL_DRAIN_V1=RESIDUAL')],
+    ['unknown', probe('FIXER_HELPER_INITIAL_DRAIN_V1=UNKNOWN', { code: 1 })],
+    ['timeout', probe('FIXER_HELPER_INITIAL_DRAIN_V1=CLEAR', { timedOut: true })]
+  ]) {
+    const blocked = repairHarness({ initialDrainResult });
+    const result = await blocked.repair();
+    check(result.success === false && result.error === 'helper_process_custody_unresolved' &&
+      blocked.state.disableAttempts === 0 && blocked.state.finalDrainAttempts === 0 &&
+      blocked.state.cleanupAttempts === 0 && blocked.state.deleteAttempts === 0 &&
+      blocked.state.createAttempts === 0,
+    `an initial exact-SID drain ${name} result changes no account or profile`);
+  }
   for (const [name, finalDrainResult] of [
     ['unknown', probe('FIXER_HELPER_FINAL_DRAIN_V1=UNKNOWN', { code: 1 })],
-    ['timeout', probe('FIXER_HELPER_FINAL_DRAIN_V1=CLEAR', { timedOut: true })]
+    ['timeout', probe('FIXER_HELPER_FINAL_DRAIN_V1=CLEAR', { timedOut: true })],
+    ['residual', probe('FIXER_HELPER_FINAL_DRAIN_V1=RESIDUAL', { code: 1 })],
+    ['residual with a zero exit', probe('FIXER_HELPER_FINAL_DRAIN_V1=RESIDUAL')]
   ]) {
     const blocked = repairHarness({ finalDrainResult });
     const result = await blocked.repair();
