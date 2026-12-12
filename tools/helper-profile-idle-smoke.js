@@ -23,7 +23,7 @@ function check(condition, label) { assert.ok(condition, label); checks++; }
     calls++;
     check(script.includes(PROFILE_UNLOADED_GUARD) && script.includes(`-Sid '${sid}'`),
       'the production guard receives the exact validated SID');
-    check(options.timeoutMs === 20000, 'idle proof has a bounded deadline');
+    check(options.timeoutMs === 60000, 'idle proof has a bounded deadline');
     return healthy;
   }, sid)).ok && calls === 1, 'fresh exact-SID receipt permits continuation');
 

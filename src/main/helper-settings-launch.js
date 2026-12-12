@@ -39,7 +39,7 @@ try {
   $errPath = [IO.Path]::GetTempFileName()
   $launchAttempted = $true
   $child = Start-Process -FilePath '${literal(powerShellPath)}' -ArgumentList @(
-    '-NoProfile', '-NonInteractive', '-EncodedCommand', '${encoded}') -Credential $credential -LoadUserProfile -WindowStyle Hidden -PassThru -RedirectStandardInput $inPath -RedirectStandardOutput $outPath -RedirectStandardError $errPath -ErrorAction Stop
+    '-NoProfile', '-NonInteractive', '-EncodedCommand', '${encoded}') -WorkingDirectory ([Environment]::SystemDirectory) -Credential $credential -LoadUserProfile -WindowStyle Hidden -PassThru -RedirectStandardInput $inPath -RedirectStandardOutput $outPath -RedirectStandardError $errPath -ErrorAction Stop
   $held = $child.SafeHandle
   if ($null -eq $held -or $held.IsInvalid -or $held.IsClosed) { throw 'child custody unavailable' }
   if (-not $child.WaitForExit(30000)) { throw 'child deadline exceeded' }

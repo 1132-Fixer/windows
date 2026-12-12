@@ -106,6 +106,12 @@ published, so 6.5.0 also contains every change listed under 6.4.1 below.
 
 ### Fixed
 
+- Removing an old helper profile works under Windows PowerShell 5.1, including an account that never signed in or has a `.bak` profile key.
+- Profile removal deletes the read-only folders every Windows profile contains and the protected compatibility junctions.
+- The Portable build applies helper settings without reading files from your temporary folder.
+- Read-only safety checks in the repair wait up to 60 seconds, so a slow PC no longer stops with "Windows profile services could not be verified".
+- **Fix now** stays unavailable when the helper account check did not finish.
+- The repair stops if you approve the Windows prompt with a different administrator account from the one signed in.
 - The repair stops before account or profile changes if the profile inventory is missing its list of entries. An explicitly empty list remains valid (#252).
 - Startup no longer reports every failure as "The startup check did not
   finish in time", and one failed operation no longer marks all nine checks as

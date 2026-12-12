@@ -115,6 +115,7 @@ function functionSource(source, name) {
       buildHelperSettingsScript: () => 'inert child', buildHelperSettingsLaunchScript: () => 'inert parent',
       helperSettingsCustodyUnverified: false, criticalOps: { poll() {} }, send() {}, warnings: [],
       step: (...args) => steps.push(args), steps,
+      fs: { readFileSync: () => Buffer.from('inert first-run') },
       runPSScript: async () => {
         check(frame.helperSettingsCustodyUnverified === true, `${name}: custody is latched before dispatch`);
         if (!result) throw new Error('synthetic transport failure');

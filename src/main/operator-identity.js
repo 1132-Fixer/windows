@@ -108,7 +108,7 @@ async function checkOperatorIdentity(runCapture, options = {}) {
     return { ok: false, code: 'operator_identity_unverified' };
   }
   try {
-    return validateOperatorIdentity(await runCapture(OPERATOR_IDENTITY_PROBE, { timeoutMs: 20000 }), options);
+    return validateOperatorIdentity(await runCapture(OPERATOR_IDENTITY_PROBE, { timeoutMs: 60000 }), options);
   } catch (_) {
     return { ok: false, code: 'operator_identity_unverified' };
   }

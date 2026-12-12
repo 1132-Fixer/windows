@@ -19,7 +19,7 @@ async function mainTest() {
     observed = { script, options };
     return healthy;
   })).ok, 'healthy service evidence accepted');
-  check(observed.script === PROFILE_SERVICE_PROBE && observed.options.timeoutMs === 20000,
+  check(observed.script === PROFILE_SERVICE_PROBE && observed.options.timeoutMs === 60000,
     'real read-only probe uses bounded adapter');
   check(/Get-Service -Name ProfSvc, UserManager -ErrorAction Stop/.test(PROFILE_SERVICE_PROBE),
     'both shared services must be readable');

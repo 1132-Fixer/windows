@@ -1234,8 +1234,12 @@ async function run(options = {}) {
 
   assert.ok(profileIdentityHelper.includes('CreateFileW(path, FILE_READ_ATTRIBUTES, FILE_SHARE_ALL') &&
     profileIdentityHelper.includes('RootDirectory = parent.DangerousGetHandle()') &&
-    profileIdentityHelper.includes('DELETE_ACCESS | FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | SYNCHRONIZE_ACCESS, FILE_SHARE_READ') &&
-    profileIdentityHelper.includes('MarkDeleteByHandle(handle); // A nonempty directory or readonly file fails closed.') &&
+    profileIdentityHelper.includes('uint access = DELETE_ACCESS | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES | SYNCHRONIZE_ACCESS;') &&
+    profileIdentityHelper.includes('access | FILE_LIST_DIRECTORY, FILE_SHARE_READ, out status') &&
+    // Only a reparse entry may be held without list access.
+    profileIdentityHelper.includes('if (withoutList && !lease.IsReparsePoint) ThrowNativeStatus(STATUS_ACCESS_DENIED);') &&
+    // ReadOnly is ignored for directories only; a readonly file fails closed.
+    profileIdentityHelper.includes('MarkDeleteByHandle(handle, IsDirectory);') &&
     removeProfileHelper.includes('$frame.entry.OpenChild($name)') &&
     removeProfileHelper.includes('$frame.entry.Delete()') &&
     removeProfileHelper.includes('$owned[$index].Dispose()') &&

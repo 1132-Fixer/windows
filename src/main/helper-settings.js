@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const path = require('path');
 
 const quote = value => `'${value.replace(/'/g, "''")}'`;
@@ -11,10 +12,13 @@ function absoluteWindowsPath(value) {
 
 // Run this script in the verified helper's standard token. The elevated
 // parent supplies no operator files and must not perform these writes itself.
-function buildHelperSettingsScript({ expectedSid, expectedProfilePath, firstRunSource, iconPath, powerShellPath, nonce } = {}) {
+// The first-run script travels as content: a Portable build unpacks its
+// resources under the operator's %TEMP%, which the helper cannot read.
+function buildHelperSettingsScript({ expectedSid, expectedProfilePath, firstRunContent, iconPath, powerShellPath, nonce } = {}) {
   if (typeof expectedSid !== 'string' || !/^S-1-5-21-\d+-\d+-\d+-\d+$/.test(expectedSid) ||
       typeof expectedProfilePath !== 'string' || expectedProfilePath.toLowerCase() !== 'c:\\users\\user1' ||
-      ![firstRunSource, iconPath, powerShellPath].every(absoluteWindowsPath) ||
+      !Buffer.isBuffer(firstRunContent) || firstRunContent.length < 1 || firstRunContent.length > 256 * 1024 ||
+      ![iconPath, powerShellPath].every(absoluteWindowsPath) ||
       !/\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i.test(powerShellPath) ||
       typeof nonce !== 'string' || !/^[a-f0-9]{32}$/.test(nonce)) {
     throw new TypeError('Helper settings require one exact identity, trusted source paths and invocation nonce.');
@@ -48,8 +52,12 @@ function Get-FixerHelperSettingsFolder {
   param([Environment+SpecialFolder]$Folder)
   return [Environment]::GetFolderPath($Folder, [Environment+SpecialFolderOption]::DoNotVerify)
 }
+function Write-FixerHelperSettingsFile {
+  param([string]$Path, [string]$Content)
+  [IO.File]::WriteAllBytes($Path, [Convert]::FromBase64String($Content))
+}
 function Invoke-FixerHelperSettings {
-  param([string]$ExpectedSid, [string]$ExpectedProfilePath, [string]$FirstRunSource,
+  param([string]$ExpectedSid, [string]$ExpectedProfilePath, [string]$FirstRunContent, [string]$FirstRunHash,
     [string]$IconPath, [string]$PowerShellPath, [string]$Nonce)
   # All filesystem and shell COM operations follow this token proof. Even a
   # helper-owned redirect then has only the helper's existing access rights.
@@ -62,18 +70,16 @@ function Invoke-FixerHelperSettings {
       throw 'HELPER_FOLDER_UNVERIFIED'
     }
   }
-  if (-not (Test-Path -LiteralPath $FirstRunSource -PathType Leaf -ErrorAction Stop) -or
-      -not (Test-Path -LiteralPath $PowerShellPath -PathType Leaf -ErrorAction Stop)) {
+  if (-not (Test-Path -LiteralPath $PowerShellPath -PathType Leaf -ErrorAction Stop)) {
     throw 'HELPER_RESOURCE_UNAVAILABLE'
   }
   New-Item -ItemType Directory -Path $documents -Force -ErrorAction Stop | Out-Null
   New-Item -ItemType Directory -Path $desktop -Force -ErrorAction Stop | Out-Null
   $firstRun = Join-Path $documents 'zoom-firstrun-setup.ps1'
   $shortcut = Join-Path $desktop 'Apply Zoom Settings.lnk'
-  Copy-Item -LiteralPath $FirstRunSource -Destination $firstRun -Force -ErrorAction Stop
-  $sourceHash = [string](Get-FileHash -LiteralPath $FirstRunSource -Algorithm SHA256 -ErrorAction Stop).Hash
-  $copiedHash = [string](Get-FileHash -LiteralPath $firstRun -Algorithm SHA256 -ErrorAction Stop).Hash
-  if ($sourceHash -notmatch '^[a-fA-F0-9]{64}$' -or $sourceHash -ine $copiedHash) {
+  Write-FixerHelperSettingsFile -Path $firstRun -Content $FirstRunContent
+  $writtenHash = [string](Get-FileHash -LiteralPath $firstRun -Algorithm SHA256 -ErrorAction Stop).Hash
+  if ($FirstRunHash -notmatch '^[a-fA-F0-9]{64}$' -or $FirstRunHash -ine $writtenHash) {
     throw 'HELPER_DEPLOYMENT_UNVERIFIED'
   }
   $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $firstRun +
@@ -121,7 +127,7 @@ function Invoke-FixerHelperSettings {
   Write-Output ('FIXER_HELPER_SETTINGS_V1=' + $Nonce + '|' + $ExpectedSid + '|OK|OK')
 }
 try {
-  Invoke-FixerHelperSettings -ExpectedSid ${quote(expectedSid)} -ExpectedProfilePath ${quote(expectedProfilePath)} -FirstRunSource ${quote(firstRunSource)} -IconPath ${quote(iconPath)} -PowerShellPath ${quote(powerShellPath)} -Nonce ${quote(nonce)}
+  Invoke-FixerHelperSettings -ExpectedSid ${quote(expectedSid)} -ExpectedProfilePath ${quote(expectedProfilePath)} -FirstRunContent ${quote(firstRunContent.toString('base64'))} -FirstRunHash ${quote(crypto.createHash('sha256').update(firstRunContent).digest('hex'))} -IconPath ${quote(iconPath)} -PowerShellPath ${quote(powerShellPath)} -Nonce ${quote(nonce)}
 } catch {
   Write-Output ${quote(`FIXER_HELPER_SETTINGS_V1=${nonce}|${expectedSid}|UNVERIFIED|UNVERIFIED`)}
   exit 1
