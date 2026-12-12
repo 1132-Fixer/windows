@@ -8,7 +8,7 @@ const { buildHelperSettingsScript } = require('../src/main/helper-settings');
 const { nativePowerShell7, NATIVE_PS_STDIN_ARGS, prepareNativeScript } = require('./native-powershell');
 const options = {
   expectedSid: 'S-1-5-21-100-200-300-1001', expectedProfilePath: 'C:\\Users\\user1',
-  firstRunSource: "C:\\Program Files\\1132 Fixer\\resources\\first-run 'ü [literal].ps1",
+  firstRunContent: Buffer.from("Write-Output 'ü [literal]'", 'utf8'),
   iconPath: 'C:\\Program Files\\1132 Fixer\\resources\\icon.ico',
   powerShellPath: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
   nonce: '1234567890abcdef1234567890abcdef'
@@ -18,8 +18,8 @@ const check = (condition, label) => { assert.ok(condition, label); checks++; };
 for (const change of [
   { expectedSid: '' }, { expectedSid: "S-1-5-21-1-2-3-4';exit" },
   { expectedProfilePath: 'C:\\Users\\TEMP' }, { nonce: 'old' },
-  { firstRunSource: 'relative.ps1' }, { firstRunSource: 'C:\\safe\\..\\script.ps1' },
-  { firstRunSource: 'C:\\safe\\script.ps1\nexit' }, { iconPath: '\\\\server\\icon.ico' },
+  { firstRunContent: undefined }, { firstRunContent: 'C:\\safe\\script.ps1' },
+  { firstRunContent: Buffer.alloc(0) }, { iconPath: '\\\\server\\icon.ico' },
   { powerShellPath: 'C:\\tmp\\pwsh.exe' }
 ]) { assert.throws(() => buildHelperSettingsScript({ ...options, ...change })); checks++; }
 const script = buildHelperSettingsScript(options);
@@ -29,7 +29,10 @@ check(!/Start-Process|Process\]::Start|Invoke-Expression/.test(script), 'child s
 check(script.includes("$identity.Groups) -contains 'S-1-5-32-544'"), 'deny-only administrator membership is refused');
 check(script.includes('DoNotVerify') && script.includes('DesktopDirectory') && script.includes('ApplicationData'),
   'helper known folders support fresh and redirected helper profiles');
-check(script.includes("first-run ''ü [literal].ps1"), 'literal apostrophes and Unicode survive script generation');
+const content = options.firstRunContent.toString('base64');
+const contentHash = require('node:crypto').createHash('sha256').update(options.firstRunContent).digest('hex');
+check(script.includes(`-FirstRunContent '${content}' -FirstRunHash '${contentHash}'`),
+  'first-run script travels as content with its expected hash, never as an operator path');
 if (process.platform !== 'win32') {
   console.log(`helper-settings-smoke: ${checks} source/input checks passed; inert native fixtures not-run (Windows required)`);
   process.exit(0);
@@ -46,7 +49,8 @@ $definitions = $ast.FindAll({param($node) $node -is [Management.Automation.Langu
 $sid = '${options.expectedSid}'
 $profile = 'C:\Users\user1'
 $nonce = '${options.nonce}'
-$firstRunSource = 'C:\Program Files\1132 Fixer\resources\first-run ''ü [literal].ps1'
+$firstRunContent = '${content}'
+$firstRunHash = '${contentHash}'
 $powerShell = '${options.powerShellPath}'
 $icon = '${options.iconPath}'
 $documents = 'D:\Helper Documents ü [literal]'
@@ -75,7 +79,6 @@ function Join-Path {
 }
 function Test-Path {
   [CmdletBinding()]param([string]$LiteralPath,[string]$PathType)
-  if ($LiteralPath -ceq $firstRunSource) { return ($script:mode -ne 'missing-source') }
   if ($LiteralPath -ceq $powerShell) { return $true }
   return $script:files.ContainsKey($LiteralPath)
 }
@@ -84,17 +87,17 @@ function New-Item {
   if ($ItemType -cne 'Directory' -or $Path -notin @($documents,$desktop,($appData+'\Zoom\data'))) { throw 'unexpected directory effect' }
   $script:effects.Add('directory')
 }
-function Copy-Item {
-  [CmdletBinding()]param([string]$LiteralPath,[string]$Destination,[switch]$Force)
-  if ($LiteralPath -cne $firstRunSource -or $Destination -cne ($documents+'\zoom-firstrun-setup.ps1')) { throw 'unexpected copy effect' }
+function Write-FixerHelperSettingsFile {
+  param([string]$Path,[string]$Content)
+  if ($Path -cne ($documents+'\zoom-firstrun-setup.ps1') -or $Content -cne $firstRunContent) { throw 'unexpected copy effect' }
   $script:effects.Add('copy')
   if ($script:mode -eq 'copy-failure') { throw 'fixture copy refused' }
-  $script:files[$Destination] = 'bundled-helper-content'
+  $script:files[$Path] = 'bundled-helper-content'
 }
 function Get-FileHash {
   [CmdletBinding()]param([string]$LiteralPath,[string]$Algorithm)
   if ($Algorithm -cne 'SHA256') { throw 'unexpected hash algorithm' }
-  return [pscustomobject]@{ Hash = $(if ($script:mode -eq 'copy-mismatch' -and $LiteralPath -cne $firstRunSource) { 'B'*64 } else { 'A'*64 }) }
+  return [pscustomobject]@{ Hash = $(if ($script:mode -eq 'copy-mismatch') { 'B'*64 } else { $firstRunHash.ToUpperInvariant() }) }
 }
 function Get-Content {
   [CmdletBinding()]param([string]$LiteralPath,[switch]$Raw,[string]$Encoding)
@@ -130,7 +133,7 @@ function New-Object {
 }
 $records = @()
 foreach ($script:mode in @('healthy','operator','admin','deny-only-admin','unknown-admin','unknown-groups',
-  'temp-profile','identity-unavailable','unknown-folder','missing-source','copy-failure','copy-mismatch',
+  'temp-profile','identity-unavailable','unknown-folder','copy-failure','copy-mismatch',
   'shortcut-mismatch','theme-write-failure','theme-mismatch','new-ini')) {
   $script:effects = [Collections.Generic.List[string]]::new()
   $script:files = @{}
@@ -142,7 +145,7 @@ foreach ($script:mode in @('healthy','operator','admin','deny-only-admin','unkno
   }
   $completed = $false; $output = @()
   try {
-    $output = @(Invoke-FixerHelperSettings -ExpectedSid $sid -ExpectedProfilePath $profile -FirstRunSource $firstRunSource -IconPath $icon -PowerShellPath $powerShell -Nonce $nonce)
+    $output = @(Invoke-FixerHelperSettings -ExpectedSid $sid -ExpectedProfilePath $profile -FirstRunContent $firstRunContent -FirstRunHash $firstRunHash -IconPath $icon -PowerShellPath $powerShell -Nonce $nonce)
     $completed = $true
   } catch { <# Expected fixture failures are summarized without raw text. #> }
   $records += [pscustomobject]@{
@@ -159,7 +162,7 @@ const run = spawnSync(nativePowerShell7(), NATIVE_PS_STDIN_ARGS, {
 assert.equal(run.status, 0, String(run.stdout || run.stderr || run.error?.code || 'helper settings fixture failed'));
 assert.equal(String(run.stderr || '').trim(), '');
 const records = JSON.parse(String(run.stdout || '').trim());
-assert.equal(records.length, 16);
+assert.equal(records.length, 15);
 for (const record of records) {
   const success = ['healthy', 'new-ini'].includes(record.mode);
   check(record.completed === success, `${record.mode}: expected production outcome`);
@@ -171,9 +174,9 @@ for (const record of records) {
       record.arguments.includes(`-ExpectedSid "${options.expectedSid}"`) && record.arguments.includes('-ExpectedProfilePath "C:\\Users\\user1"'),
     `${record.mode}: redirected helper folders and exact identity reach the shortcut`);
   } else check(record.output.length === 0, `${record.mode}: failed work cannot emit success`);
-  if (['operator','admin','deny-only-admin','unknown-admin','unknown-groups','temp-profile','identity-unavailable','unknown-folder','missing-source'].includes(record.mode)) {
+  if (['operator','admin','deny-only-admin','unknown-admin','unknown-groups','temp-profile','identity-unavailable','unknown-folder'].includes(record.mode)) {
     check(record.effects === 0, `${record.mode}: refusal precedes every file or COM effect`);
   }
   if (record.mode === 'healthy') check(record.theme.includes('keep.setting=café 東京'), 'existing unrelated Unicode Zoom settings remain with explicit UTF8 reads and writes');
 }
-console.log(`helper-settings-smoke: ${checks} source/input/inert-native checks passed (16 synthetic scenarios; no live writes or COM)`);
+console.log(`helper-settings-smoke: ${checks} source/input/inert-native checks passed (15 synthetic scenarios; no live writes or COM)`);

@@ -2365,6 +2365,9 @@ public static class FixerProfileIdentityV1 {
   private const int FILE_ID_INFO_CLASS = 18;
   private const int FILE_RENAME_INFO_CLASS = 3;
   private const int FILE_DISPOSITION_INFO_CLASS = 4;
+  private const int FILE_DISPOSITION_INFO_EX_CLASS = 21;
+  private const uint FILE_WRITE_ATTRIBUTES = 0x00000100;
+  private const int STATUS_ACCESS_DENIED = unchecked((int)0xC0000022);
   private const int FILE_FULL_DIRECTORY_INFO_CLASS = 14;
   private const int FILE_FULL_DIRECTORY_RESTART_INFO_CLASS = 15;
 
@@ -2664,7 +2667,9 @@ public static class FixerProfileIdentityV1 {
 
     public void Delete() {
       Verify();
-      MarkDeleteByHandle(handle); // A nonempty directory or readonly file fails closed.
+      // A nonempty directory or readonly file fails closed. Every Windows profile
+      // has ReadOnly shell folders, so the attribute is ignored for directories.
+      MarkDeleteByHandle(handle, IsDirectory);
       handle.Dispose();
       handle = null;
       int status;
@@ -2681,10 +2686,21 @@ public static class FixerProfileIdentityV1 {
 
   private static EntryLease AcquireEntry(SafeFileHandle parent, string parentPath, string name) {
     int status;
-    SafeFileHandle child = OpenRelative(parent, name,
-      DELETE_ACCESS | FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | SYNCHRONIZE_ACCESS, FILE_SHARE_READ, out status);
+    uint access = DELETE_ACCESS | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES | SYNCHRONIZE_ACCESS;
+    SafeFileHandle child = OpenRelative(parent, name, access | FILE_LIST_DIRECTORY, FILE_SHARE_READ, out status);
+    // Legacy profile junctions ("Application Data") deny Everyone list access.
+    // Only a reparse entry may be held without it; it is never enumerated.
+    bool withoutList = status == STATUS_ACCESS_DENIED;
+    if (withoutList) {
+      if (child != null) child.Dispose();
+      child = OpenRelative(parent, name, access, FILE_SHARE_READ, out status);
+    }
     if (status < 0) { if (child != null) child.Dispose(); ThrowNativeStatus(status); }
-    try { return new EntryLease(child, parent, name, parentPath); }
+    try {
+      var lease = new EntryLease(child, parent, name, parentPath);
+      if (withoutList && !lease.IsReparsePoint) ThrowNativeStatus(STATUS_ACCESS_DENIED);
+      return lease;
+    }
     catch { child.Dispose(); throw; }
   }
 
@@ -2719,11 +2735,13 @@ public static class FixerProfileIdentityV1 {
     }
   }
 
-  private static void MarkDeleteByHandle(SafeFileHandle handle) {
-    IntPtr buffer = Marshal.AllocHGlobal(1);
+  private static void MarkDeleteByHandle(SafeFileHandle handle, bool ignoreReadOnly) {
+    IntPtr buffer = Marshal.AllocHGlobal(4);
     try {
-      Marshal.WriteByte(buffer, 0, 1);
-      if (!SetFileInformationByHandle(handle, FILE_DISPOSITION_INFO_CLASS, buffer, 1)) {
+      // FILE_DISPOSITION_DELETE (0x1) | FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE (0x10).
+      Marshal.WriteInt32(buffer, 0, ignoreReadOnly ? 0x11 : 1);
+      if (!SetFileInformationByHandle(handle, ignoreReadOnly ? FILE_DISPOSITION_INFO_EX_CLASS : FILE_DISPOSITION_INFO_CLASS,
+          buffer, ignoreReadOnly ? 4u : 1u)) {
         throw new Win32Exception(Marshal.GetLastWin32Error());
       }
     } finally {
@@ -2786,7 +2804,7 @@ public static class FixerProfileIdentityV1 {
       RequireQuarantinedState(handle, expectedIdentity, originalPath, plannedQuarantinePath);
       if (ReadChildNames(handle, 1).Length != 0) throw new IOException("quarantined profile directory is not empty");
       RequireQuarantinedState(handle, expectedIdentity, originalPath, plannedQuarantinePath);
-      MarkDeleteByHandle(handle);
+      MarkDeleteByHandle(handle, true);
       handle.Dispose();
       handle = null;
       if (!String.IsNullOrEmpty(Inspect(quarantinePath)) ||
@@ -3775,7 +3793,9 @@ async function runFixFlow(event) {
         $expectedSid = '${preDeleteSid}'
         Assert-FixerProfileUnloaded -Sid $expectedSid
         $base = 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList'
-        $plan = @(ConvertFrom-Json -InputObject '${cleanupPlanJson}')
+        # Windows PowerShell 5.1 emits a JSON array as one object. Enumerate it,
+        # or every count check below sees one entry whatever the plan holds.
+        $plan = @((ConvertFrom-Json -InputObject '${cleanupPlanJson}') | ForEach-Object { $_ })
 
         try {
           Assert-FixerProfileUnloaded -Sid $expectedSid
@@ -4445,7 +4465,7 @@ async function runFixFlow(event) {
   const powerShellPath = windowsTools.resolveTool('powershell.exe');
   const settingsScript = buildHelperSettingsScript({
     expectedSid: helperSID, expectedProfilePath: newUserProfile,
-    firstRunSource: getFirstRunScriptPath(), iconPath: getIconPath(), powerShellPath,
+    firstRunContent: fs.readFileSync(getFirstRunScriptPath()), iconPath: getIconPath(), powerShellPath,
     nonce: settingsNonce
   });
   const settingsLaunch = buildHelperSettingsLaunchScript({
@@ -5522,7 +5542,7 @@ async function buildPreflightScan() {
   for (const issue of scanIssues) {
     const keys = issue.operation === startupScan.OPERATIONS.WINDOWS_CHECKS
       ? SCAN_CARDS_FROM_WINDOWS_CHECKS
-      : (issue.operation === startupScan.OPERATIONS.ACCOUNT_PROBE && !settled.values.probe.ok
+      : (issue.operation === startupScan.OPERATIONS.ACCOUNT_PROBE
         ? SCAN_CARDS_FROM_ACCOUNT_PROBE
         : []);
     for (const key of keys) {

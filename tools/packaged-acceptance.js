@@ -210,10 +210,11 @@ const EXPECTED_SUPPORT_ENDPOINT = expectedEndpointUrl ? expectedEndpointUrl.href
 const EXPECTED_CONFIG_REVISION = normalizeSha256(argOf('--expected-config-revision', ''));
 const OPERATOR_ATTESTATION = loadOperatorAttestation(argOf('--operator-attestation', ''));
 
-// Startup contract (renderer STARTUP_DEADLINE_MS is 8 s; main's whoami probe
-// is bounded at 2.5 s). The packaged app must leave Checking well inside this.
+// Startup contract: the renderer gives the scan SCAN_DEADLINE_MS (60 s) and then
+// must leave Checking by itself. The margin covers a slow window; a freeze still
+// fails.
 const WINDOW_DEADLINE_MS = 30000;
-const CHECKING_DEADLINE_MS = 15000;
+const CHECKING_DEADLINE_MS = 70000;
 const DISCLOSURE = 'Independent project. Not affiliated with Zoom.';
 const TERMINAL_STATES = ['success', 'error', 'notice', 'cancelled', 'blocked', 'ready'];
 
@@ -900,7 +901,7 @@ async function runFixJourney(page) {
   });
   (confirmFacts.role === 'dialog' && confirmFacts.labelledBy ? passed : failed)('fix.confirm-dialog-semantics', `role=${confirmFacts.role} labelledby=${confirmFacts.labelledBy}`, { screenshot: confirmShot });
   (confirmFacts.inside ? passed : failed)('fix.confirm-fits-window', confirmFacts.inside ? 'dialog inside the window' : 'dialog extends outside the window');
-  (/personal files will not be changed/.test(confirmFacts.body || '') ? passed : failed)('fix.confirm-copy', (confirmFacts.body || '').slice(0, 120));
+  (/delete its verified old profile, including files saved there/.test(confirmFacts.body || '') ? passed : failed)('fix.confirm-copy', (confirmFacts.body || '').slice(0, 120));
   // Escape = Go back; focus must return to Fix now.
   await page.keyboard.press('Escape');
   await sleep(200);

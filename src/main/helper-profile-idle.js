@@ -43,7 +43,7 @@ async function checkHelperProfileIdle(runCapture, sid) {
   const receipt = `FIXER_PROFILE_IDLE_V1=${sid}`;
   try {
     const result = await runCapture(`${PROFILE_UNLOADED_GUARD}\nAssert-FixerProfileUnloaded -Sid '${sid}'\nWrite-Output '${receipt}'`,
-      { timeoutMs: 20000 });
+      { timeoutMs: 60000 });
     if (result && result.code === 0 && result.timedOut === false &&
         String(result.stdout || '').trim() === receipt && String(result.stderr || '').trim() === '') {
       return { ok: true, code: null };
