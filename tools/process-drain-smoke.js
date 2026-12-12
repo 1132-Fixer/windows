@@ -88,6 +88,12 @@ function Stop-FixerOwnedProcessBySid {
 `;
   let script = kind === 'INITIAL' ? initial.replace(production.PS_EXACT_SID_PROCESS_STOP_HELPER,
     () => production.PS_EXACT_SID_PROCESS_STOP_HELPER + stopAdapter) : production.exactSidFinalDrainScript(sid);
+  if (options.onePass) {
+    // The poll body runs once and the deadline is then over, so a process that
+    // stays gives a deterministic result. The source check above still pins 60 s.
+    check(script.split('AddSeconds(60)').length === 2, `${kind}: exactly one poll deadline to shorten`);
+    script = script.replace('AddSeconds(60)', 'AddSeconds(0)');
+  }
   // Assert adapter calls before the production receipt and exit, without changing its decision.
   script = script.replace("    Write-Output ('FIXER_HELPER_", "    Assert-FixtureResult\n    Write-Output ('FIXER_HELPER_");
   const result = execute(fixture + script);
@@ -146,5 +152,10 @@ drain('INITIAL', `${ordinary}`, `return [pscustomobject]@{ReturnValue=0;Sid='${s
 drain('INITIAL', `${ordinary}; ${system.replace('ProcessId=4;', 'ProcessId=644;')}`,
   `if ([int]$InputObject.ProcessId -eq 640) { return [pscustomobject]@{ReturnValue=0;Sid='${sid}'} }; return [pscustomobject]@{ReturnValue=2;Sid=$null}`,
   'UNKNOWN', { owners: 2, label: 'unknown owner blocks all terminations in that inventory' });
+// Issue 252: a helper process that is still there when the deadline passes.
+drain('INITIAL', `${ordinary}`, `return [pscustomobject]@{ReturnValue=0;Sid='${sid}'}`, 'RESIDUAL',
+  { owners: 1, stops: 1, onePass: true, label: 'a helper process that survives the deadline is residual, not clear' });
+drain('FINAL', `${ordinary}`, `return [pscustomobject]@{ReturnValue=0;Sid='${sid}'}`, 'RESIDUAL',
+  { owners: 1, onePass: true, label: 'the observation-only pass reports a surviving helper process' });
 
 console.log(`process-drain-smoke: ${checks} checks passed (synthetic adapters; no live process termination)`);
