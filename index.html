@@ -44,8 +44,12 @@
       --accent: var(--color-primary);
       --accent-2: var(--color-primary-hover);
       --accent-pressed: var(--color-primary-pressed);
-      --accent-bg: color-mix(in srgb, var(--color-primary) 12%, transparent);
-      --accent-bd: color-mix(in srgb, var(--color-primary) 40%, transparent);
+      /* Two roles (A09): --accent / --accent-2 / --accent-pressed are fills under
+         white text only. --accent-text is for accent text, icons and non-text
+         indicators on the dark surfaces, and the tints mix from it. */
+      --accent-text: var(--color-primary-text);
+      --accent-bg: color-mix(in srgb, var(--color-primary-text) 12%, transparent);
+      --accent-bd: color-mix(in srgb, var(--color-primary-text) 40%, transparent);
       --focus: var(--color-focus);
       --on-accent: var(--color-text-on-primary);
       --scrim: var(--color-overlay);
@@ -60,9 +64,9 @@
       --danger: var(--color-error);
       --danger-bg: color-mix(in srgb, var(--color-error) 14%, transparent);
       --danger-bd: color-mix(in srgb, var(--color-error) 32%, transparent);
-      --info: var(--color-primary);
-      --info-bg: color-mix(in srgb, var(--color-primary) 10%, transparent);
-      --info-bd: color-mix(in srgb, var(--color-primary) 28%, transparent);
+      --info: var(--color-primary-text);
+      --info-bg: color-mix(in srgb, var(--color-primary-text) 10%, transparent);
+      --info-bd: color-mix(in srgb, var(--color-primary-text) 28%, transparent);
 
       /* Radii */
       --r-sm: var(--radius-control);
@@ -173,7 +177,7 @@
     .update-banner[data-tone="warning"] .ub-icon { color: var(--warning); }
     .update-banner[data-tone="success"] { border-color: var(--success-bd); background: var(--success-bg); }
     .update-banner[data-tone="success"] .ub-icon { color: var(--success); }
-    .update-banner[data-tone="info"] .ub-icon { color: var(--accent-2); }
+    .update-banner[data-tone="info"] .ub-icon { color: var(--accent-text); }
     .update-banner[data-tone="quiet"] { background: transparent; color: var(--muted); }
     .update-banner[data-tone="quiet"] .ub-icon { color: var(--muted); }
     .ub-icon { width: 20px; height: 20px; flex: 0 0 20px; margin-top: 1px; }
@@ -213,7 +217,7 @@
     .ub-link:hover { color: var(--text); }
     .ub-progress { margin-top: var(--s-2); width: 100%; max-width: 280px; height: 4px; background: color-mix(in srgb, var(--on-accent) 8%, transparent); border-radius: var(--r-pill); overflow: hidden; }
     .ub-progress[hidden] { display: none; }
-    .ub-progress-fill { height: 100%; width: 0%; background: var(--accent); border-radius: var(--r-pill); transition: width 250ms ease; }
+    .ub-progress-fill { height: 100%; width: 0%; background: var(--accent-text); border-radius: var(--r-pill); transition: width 250ms ease; }
     @media (max-width: 479px) {
       .update-banner { margin-left: var(--s-4); margin-right: var(--s-4); }
     }
@@ -226,7 +230,7 @@
       width: 28px; height: 28px; margin: 0 auto var(--s-3);
       border-radius: 50%;
       border: 3px solid var(--border-strong);
-      border-top-color: var(--accent);
+      border-top-color: var(--accent-text);
       animation: update-spin 1s linear infinite;
     }
     @keyframes update-spin { to { transform: rotate(360deg); } }
@@ -243,9 +247,9 @@
     .idle-hourglass svg { width: 100%; height: 100%; display: block; }
     .idle-glass { fill: var(--panel-2); stroke: var(--border-strong); stroke-width: 2; stroke-linejoin: round; }
     .idle-cap { fill: var(--border-strong); }
-    .idle-sand { fill: var(--accent); }
+    .idle-sand { fill: var(--accent-text); }
     #idleTopSand, #idleBottomSand { transition: y 250ms linear, height 250ms linear; }
-    .idle-stream { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 2 4; animation: idle-stream 900ms linear infinite; }
+    .idle-stream { stroke: var(--accent-text); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 2 4; animation: idle-stream 900ms linear infinite; }
     @keyframes idle-stream { to { stroke-dashoffset: -6; } }
     .idle-countdown { font-size: 28px; line-height: 32px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); margin-top: var(--s-3) !important; }
     .idle-actions { justify-content: center; margin-top: var(--s-4); }
@@ -314,7 +318,7 @@
       font-size: 14px;
       line-height: 20px;
       font-weight: 600;
-      color: var(--accent);
+      color: var(--accent-text);
       padding: var(--s-1) 0;
     }
     .zr-details p { padding: var(--s-2) 0 0; font-size: 14px; line-height: 20px; color: var(--muted); }
@@ -387,10 +391,10 @@
       text-transform: uppercase;
     }
     .stage-pill[data-state="active"] .stage-pill-dot {
-      background: var(--accent);
+      background: var(--accent-text);
       box-shadow: 0 0 0 4px var(--accent-bg);
     }
-    .stage-pill[data-state="active"] .stage-pill-label { color: var(--accent); }
+    .stage-pill[data-state="active"] .stage-pill-label { color: var(--accent-text); }
     .stage-pill[data-state="done"] .stage-pill-dot { background: var(--success); box-shadow: 0 0 0 3px var(--success-bg); }
     .stage-pill[data-state="done"] .stage-pill-label { color: var(--success); }
     .stage-pill[data-state="warn"] .stage-pill-dot { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-bg); }
@@ -516,7 +520,7 @@
       display: inline-flex; align-items: center;
       min-height: 44px; /* STYLEGUIDE minimum target size */
       background: none; border: none; padding: 0 4px;
-      font: inherit; color: var(--accent);
+      font: inherit; color: var(--accent-text);
       text-decoration: underline; cursor: pointer;
     }
     .fb-textarea {
@@ -532,7 +536,7 @@
       resize: vertical;
       margin-bottom: var(--s-3);
     }
-    .fb-textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-bg); }
+    .fb-textarea:focus { outline: none; border-color: var(--accent-text); box-shadow: 0 0 0 2px var(--accent-bg); }
     .fb-rating-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--s-3); }
     .fb-rating-label { font-size: 12px; color: var(--muted); flex: 1; }
     .fb-rating-btns { display: flex; gap: 6px; }
@@ -548,7 +552,7 @@
       cursor: pointer;
       transition: all 0.2s;
     }
-    .fb-rating-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .fb-rating-btn:hover { border-color: var(--accent-text); color: var(--accent-text); }
     .fb-rating-btn.selected {
       background: var(--accent);
       color: var(--on-accent);
@@ -593,7 +597,7 @@
     .fb-attach { margin-bottom: var(--s-3); }
     .fb-attach-row { display: flex; align-items: center; gap: 10px; }
     .fb-attach-row.fb-drag {
-      outline: 2px dashed var(--accent);
+      outline: 2px dashed var(--accent-text);
       outline-offset: 4px;
       border-radius: var(--r-sm);
     }
@@ -750,7 +754,7 @@
     .wiz-glyph { color: var(--muted); margin-bottom: var(--s-5); }
     .wiz-glyph svg { width: 32px; height: 32px; display: block; }
     .wiz-glyph[data-tone="ok"]   { color: var(--success); }
-    .wiz-glyph[data-tone="fix"]  { color: var(--accent); }
+    .wiz-glyph[data-tone="fix"]  { color: var(--accent-text); }
     .wiz-glyph[data-tone="warn"] { color: var(--warning); }
     .wiz-glyph[data-tone="err"]  { color: var(--danger); }
     /* Grouped summary checks (checking pane) — a fixed-width component so
@@ -760,7 +764,7 @@
     .wiz-check { display: flex; align-items: center; gap: var(--s-3); font-size: 15px; line-height: 22px; color: var(--text); }
     .wiz-check .chk-icon { width: 16px; height: 16px; flex-shrink: 0; }
     .wiz-check[data-status="ready"]      .chk-icon { color: var(--success); }
-    .wiz-check[data-status="repairable"] .chk-icon { color: var(--accent); }
+    .wiz-check[data-status="repairable"] .chk-icon { color: var(--accent-text); }
     .wiz-check[data-status="warning"]    .chk-icon { color: var(--warning); }
     .wiz-check[data-status="blocked"]    .chk-icon { color: var(--danger); }
     .wiz-check[data-status="pending"]    .chk-icon { color: var(--disabled); }
@@ -814,7 +818,7 @@
     }
     .stage-pill[data-state="done"] .stage-pill-dot { background: var(--success); border-color: var(--success); color: var(--on-accent); box-shadow: none; }
     .stage-pill[data-state="done"] .stage-pill-dot::after { content: '✓'; }
-    .stage-pill[data-state="active"] .stage-pill-dot { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+    .stage-pill[data-state="active"] .stage-pill-dot { background: var(--accent-text); border-color: var(--accent-text); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-text) 18%, transparent); }
     .stage-pill[data-state="warn"] .stage-pill-dot { background: var(--warning); border-color: var(--warning); }
     .stage-pill[data-state="fail"] .stage-pill-dot { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
     .stage-pill[data-state="fail"] .stage-pill-dot::after { content: '✕'; }
@@ -912,10 +916,10 @@
       --explore-text:           var(--text);
       --explore-text-secondary: var(--muted);
       --explore-text-muted:     var(--dim);
-      --explore-accent-blue:    var(--accent);
+      --explore-accent-blue:    var(--accent-text);
       --explore-accent-violet:  var(--color-explore-violet);
       --explore-accent-purple:  var(--color-explore-purple);
-      --explore-focus:          var(--accent-2);
+      --explore-focus:          var(--accent-text);
 
       width: min(94vw, 1160px);
       max-height: calc(100vh - 24px);
@@ -1158,7 +1162,7 @@
       overflow-wrap: anywhere;
     }
     .explore-open { width: 17px; height: 17px; flex-shrink: 0; color: var(--explore-text-muted); }
-    .explore-choice:hover .explore-open { color: var(--accent-2); }
+    .explore-choice:hover .explore-open { color: var(--accent-text); }
 
     /* ---- STANDARD layout (720–879px) ----------------------------- */
     /* Below the wide breakpoint an organization column would be under
@@ -1403,7 +1407,7 @@
       height: 18px;
       margin: 0;
       flex: 0 0 18px;
-      accent-color: var(--accent);
+      accent-color: var(--accent-text);
       cursor: pointer;
     }
     .shortcut-opt input:focus-visible { outline: none; box-shadow: none; }
