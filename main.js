@@ -578,7 +578,7 @@ async function resolveZoomInstall() {
         }
       }
     }
-  `, { timeoutMs: 10000 });
+  `, { timeoutMs: startupScan.STEP_LIMITS_MS.WINDOWS_CHECKS });
   if (!probe.timedOut && probe.code === 0) {
     for (const dir of zoomDetect.deriveCandidateDirs(probe.stdout)) {
       for (const exe of [path.join(dir, 'bin', 'Zoom.exe'), path.join(dir, 'Zoom.exe')]) {

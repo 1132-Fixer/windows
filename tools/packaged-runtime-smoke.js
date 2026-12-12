@@ -229,7 +229,7 @@ async function run(options = {}) {
         commands++;
         assert.equal(exe, path.win32.join(path.win32.parse(root).root, 'Program Files', 'PowerShell', '7', 'pwsh.exe'));
         assert.deepEqual(Array.from(args), NATIVE_PS_STDIN_ARGS);
-        assert.equal(spawnOptions.timeout, 15000);
+        assert.equal(spawnOptions.timeout, 40000);
         assert.ok(spawnOptions.input.toString().includes("$fixerTestWhoami = Resolve-FixerTool 'whoami.exe'"));
         assert.ok(spawnOptions.input.toString().includes('& $fixerTestWhoami'));
         assert.ok(!spawnOptions.input.toString().includes("Resolve-FixerTool 'cmd.exe'"));

@@ -72,10 +72,8 @@ Deadlines:
 | What | Limit | Why this value |
 | --- | --- | --- |
 | Administrator check (`startup-status`) | 8 s | Unchanged from 6.4.0. |
-| Each worker in main | 10 s to 20 s | Unchanged. A timeout is a result, not an exception. |
-| Whole scan, seen from the window | 60 s | New. Every worker is already bounded, so a healthy scan cannot reach it. It only stops **Checking…** from staying on screen without end if the app itself stops answering. |
-
-No existing limit was raised.
+| Each worker in main | 40 s (tool check, account and policy check, Zoom registry lookup); 60 s (operator identity, unchanged) | Raised from 10 s and 20 s in 6.5.0. On a 3 GB Windows 11 Home PC with Defender, the parallel PowerShell starts took 10.6 to 18.4 s, and at 20 s the account check timed out on every launch, so Fix now could not be reached. A timeout is a result, not an exception. |
+| Whole scan, seen from the window | 150 s | Raised from 60 s in 6.5.0. It covers the longest serial chain in the Windows tool check (elevation 5 s, operator identity 60 s, Zoom registry lookup 40 s), plus up to 10 s per timed-out worker tree. Every worker is already bounded, so a healthy scan cannot reach it. It only stops **Checking…** from staying on screen without end if the app itself stops answering. |
 
 What the user sees:
 
