@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the wrong account name, and it read Windows progress messages as errors.
 - Fixed: removing the old helper profile no longer fails when the app is started
   from a PowerShell 7 window. Repair scripts now load only Windows' own modules.
+- Fixed: on a slow PC the startup check no longer ends with "Unable to complete"
+  every time. Each check step now allows 40 seconds instead of 20, because
+  Windows PowerShell can take more than 10 seconds to start there.
 
 6.5.0 is the first release after 6.4.0. Version 6.4.1 was prepared but never
 published, so 6.5.0 also contains every change listed under 6.4.1 below.

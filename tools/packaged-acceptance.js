@@ -210,11 +210,11 @@ const EXPECTED_SUPPORT_ENDPOINT = expectedEndpointUrl ? expectedEndpointUrl.href
 const EXPECTED_CONFIG_REVISION = normalizeSha256(argOf('--expected-config-revision', ''));
 const OPERATOR_ATTESTATION = loadOperatorAttestation(argOf('--operator-attestation', ''));
 
-// Startup contract: the renderer gives the scan SCAN_DEADLINE_MS (60 s) and then
+// Startup contract: the renderer gives the scan SCAN_DEADLINE_MS (90 s) and then
 // must leave Checking by itself. The margin covers a slow window; a freeze still
 // fails.
 const WINDOW_DEADLINE_MS = 30000;
-const CHECKING_DEADLINE_MS = 70000;
+const CHECKING_DEADLINE_MS = 100000;
 const DISCLOSURE = 'Independent project. Not affiliated with Zoom.';
 const TERMINAL_STATES = ['success', 'error', 'notice', 'cancelled', 'blocked', 'ready'];
 
@@ -471,7 +471,8 @@ async function runtimeAuthority(app, tag, fakeRoot) {
           const nativeArgs = ['-NoProfile', '-NonInteractive', '-Command', tools.PS_STDIN_ARGS.at(-1)];
           const result = process.getBuiltinModule('child_process').spawnSync(powershell, nativeArgs, {
             input: Buffer.from(tools.prepareScript(applyForgedEnvironment + nativeCommand), 'utf8'),
-            env: powershellEnv, windowsHide: true, timeout: 15000, encoding: 'utf8'
+            // 40 s, like the app's own scan steps: a slow PowerShell start is not a trust failure.
+            env: powershellEnv, windowsHide: true, timeout: 40000, encoding: 'utf8'
           });
           let command;
           try { command = JSON.parse((result.stdout || '').trim()); } catch (_) {}

@@ -681,10 +681,11 @@ async function runEnvironmentScan(opts = {}) {
 }
 
 // How long the window waits for the whole scan before it says so. Main
-// bounds every worker it starts (20 s tool check, 10 s Zoom registry
-// lookup, 20 s account and policy check), so a healthy scan cannot be this
+// bounds every worker it starts (40 s tool check, 10 s Zoom registry
+// lookup, 40 s account and policy check, run in parallel; ending a timed-out
+// worker tree took up to 26 s on a slow PC), so a healthy scan cannot be this
 // slow; reaching this deadline means the app itself stopped answering.
-const SCAN_DEADLINE_MS = 60000;
+const SCAN_DEADLINE_MS = 90000;
 let scanGeneration = 0;
 
 // Rejects with a named operation when the promise does not settle in time.

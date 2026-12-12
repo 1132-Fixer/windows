@@ -66,7 +66,12 @@ function isTimeoutError(err) {
 // each once PowerShell runs (#266), so a limit per check would add nothing:
 // what uses the limit is the start of PowerShell, and that is measured and
 // reported on its own.
-const STEP_LIMITS_MS = Object.freeze({ WINDOWS_CHECKS: 20000, ACCOUNT_PROBE: 20000 });
+// 40 s, not 20 s: the steps start in parallel, and on a 3 GB Windows 11 Home
+// PC with Defender four parallel starts took 10.6 to 18.4 s before the first
+// line (6.5.0 native acceptance). At 20 s the account step timed out on every
+// launch and Fix now could never be reached. A slow start is still measured
+// and reported when it uses half the limit.
+const STEP_LIMITS_MS = Object.freeze({ WINDOWS_CHECKS: 40000, ACCOUNT_PROBE: 40000 });
 
 const REASONS = Object.freeze({ SLOW_START: 'slow-start' });
 const SLOW_START_SHARE = 0.5;
