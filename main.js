@@ -4463,9 +4463,17 @@ async function runFixFlow(event) {
 
   const settingsNonce = crypto.randomBytes(16).toString('hex');
   const powerShellPath = windowsTools.resolveTool('powershell.exe');
+  let firstRunContent;
+  try { firstRunContent = fs.readFileSync(getFirstRunScriptPath()); }
+  catch (_) {
+    // A damaged install must end as a reported failure, not a rejected repair.
+    step('profile-setup', `Set up the ${FIX_USER} profile`, 'fail',
+      'A file that ships with 1132 Fixer could not be read. Reinstall 1132 Fixer.');
+    return { success: false, error: 'preflight_failed', steps, warnings };
+  }
   const settingsScript = buildHelperSettingsScript({
     expectedSid: helperSID, expectedProfilePath: newUserProfile,
-    firstRunContent: fs.readFileSync(getFirstRunScriptPath()), iconPath: getIconPath(), powerShellPath,
+    firstRunContent, iconPath: getIconPath(), powerShellPath,
     nonce: settingsNonce
   });
   const settingsLaunch = buildHelperSettingsLaunchScript({
