@@ -97,6 +97,10 @@ function Get-ItemProperty {
   if ($LiteralPath -like '*Policies*') { return [pscustomobject]@{ LetAppsAccessCamera=$script:case.policy; LetAppsAccessMicrophone=$script:case.policy } }
   if ($LiteralPath.StartsWith('HKLM:')) {
     if ($script:case.machineUnknown) { throw 'fixture machine read denied' }
+    if ($LiteralPath.EndsWith('\NonPackaged')) {
+      if ($script:case.childNoValue) { return [pscustomobject]@{ Other='x' } }
+      return [pscustomobject]@{ Value=$(if ($script:case.ContainsKey('child')) { $script:case.child } else { $script:case.machine }) }
+    }
     return [pscustomobject]@{ Value=$script:case.machine }
   }
   if (-not $script:values.ContainsKey($LiteralPath)) { throw 'fixture value absent' }
@@ -106,6 +110,7 @@ function Test-Path {
   [CmdletBinding()]param([string]$LiteralPath)
   if ($LiteralPath -eq ('Registry::HKEY_USERS\' + '${sid}')) { return $script:case.hive }
   if ($LiteralPath -like '*Policies*') { return $true }
+  if ($LiteralPath.StartsWith('HKLM:') -and $LiteralPath.EndsWith('\NonPackaged')) { return -not $script:case.childKeyAbsent }
   return $script:values.ContainsKey($LiteralPath)
 }
 function Get-Item {
@@ -152,6 +157,11 @@ $scenarios=@(
   @{ label='query-error'; queryFail=$true; refused=$true },
   @{ label='missing-receipt'; receipt=''; refused=$true },
   @{ label='machine-block'; machine='Deny'; states='MACHINE-BLOCKED|MACHINE-BLOCKED'; sets=0 },
+  @{ label='stock-child-key-absent'; childKeyAbsent=$true; states='OK|OK'; sets=4 },
+  @{ label='stock-child-value-absent'; childNoValue=$true; states='OK|OK'; sets=4 },
+  @{ label='child-deny'; child='Deny'; states='MACHINE-BLOCKED|MACHINE-BLOCKED'; sets=0 },
+  @{ label='child-unknown-value'; child='Prompt'; states='UNVERIFIED|UNVERIFIED'; sets=0 },
+  @{ label='parent-deny-child-absent'; machine='Deny'; childKeyAbsent=$true; states='MACHINE-BLOCKED|MACHINE-BLOCKED'; sets=0 },
   @{ label='policy-block'; policy=2; states='POLICY-BLOCKED|POLICY-BLOCKED'; sets=0 },
   @{ label='machine-unknown'; machineUnknown=$true; states='UNVERIFIED|UNVERIFIED'; sets=0 },
   @{ label='frame-disabled'; frame='Disabled'; states='MACHINE-BLOCKED|OK'; sets=2 },
@@ -225,7 +235,7 @@ ConvertTo-Json -InputObject @($records.ToArray()) -Compress
   });
   check(run.status === 0 && !run.error, 'production script parser and synthetic native behaviors pass: ' + (run.stdout || run.stderr || ''));
   const records = JSON.parse(String(run.stdout || '').trim());
-  check(records.length === 32, 'all 22 media, 6 first-run identity and 4 Zoom ownership cases returned evidence');
+  check(records.length === 37, 'all 27 media, 6 first-run identity and 4 Zoom ownership cases returned evidence');
   for (const record of records) check(!!record.label, record.kind + ': ' + record.label);
 } else {
   console.log('media-isolation-smoke: native parser/adapter fixtures not-run (non-Windows host)');
