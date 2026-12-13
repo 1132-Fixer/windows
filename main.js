@@ -1211,9 +1211,18 @@ function terminateChildTree(child) {
 // partial or failed snapshot all leave termination unproved. Worst case on the
 // quit path: taskkill 10 s plus this snapshot 5 s of main-thread block per child.
 function proveTreeAbsent(rootPid, killOutput) {
-  const listed = [...new Set((String(killOutput).match(/\d+/g) || []).map(Number))]
+  const numbersIn = text => (String(text).match(/\d+/g) || []).map(Number);
+  const listed = [...new Set(numbersIn(killOutput))]
     .filter(pid => Number.isSafeInteger(pid) && pid > 4 && pid !== process.pid);
-  if (!listed.includes(rootPid)) return { proved: false, reason: 'root-not-listed' };
+  // taskkill enumerated the tree only if one line names the root together with
+  // this process as its parent ("PID root (child process of PID self)"), in
+  // any language. "The process root not found" names the root alone: the root
+  // was already gone, its descendants were never listed, so that is no proof.
+  const rootEnumerated = String(killOutput).split(/\r?\n/).some(line => {
+    const numbers = numbersIn(line);
+    return numbers.includes(rootPid) && numbers.includes(process.pid);
+  });
+  if (!rootEnumerated) return { proved: false, reason: 'root-not-enumerated' };
   let snapshot;
   try {
     snapshot = spawnWindowsToolSync('tasklist.exe', ['/FO', 'CSV', '/NH'], {

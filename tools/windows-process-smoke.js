@@ -377,7 +377,9 @@ function check(condition, name) {
       ['a listed member still running', [{ status: 255, stdout: raceOutput }, snapshot([4, 4200, 11512])], false, 'tree-member-running'],
       ['a timed-out snapshot', [{ status: 255, stdout: raceOutput }, { status: null, error: Object.assign(new Error('t'), { code: 'ETIMEDOUT' }), stdout: snapshot([4200]).stdout }], false, 'snapshot-unavailable'],
       ['a snapshot that omits this process', [{ status: 255, stdout: raceOutput }, snapshot([4, 9000])], false, 'snapshot-incomplete'],
-      ['output that never names the root', [{ status: 255, stdout: 'ERROR: access denied for PID 777\r\n' }, snapshot([4200])], false, 'root-not-listed'],
+      ['output that never names the root', [{ status: 255, stdout: 'ERROR: access denied for PID 777\r\n' }, snapshot([4200])], false, 'root-not-enumerated'],
+      ['a root that was already gone (descendants never listed)', [{ status: 128, stdout: 'ERROR: The process "11320" not found.\r\n' }, snapshot([4, 4200, 11999])], false, 'root-not-enumerated'],
+      ['a root named without this process as parent', [{ status: 255, stdout: 'ERROR: The process with PID 11320 could not be terminated.\r\nSUCCESS: The process with PID 11400 (child process of PID 11320) has been terminated.\r\n' }, snapshot([4, 4200])], false, 'root-not-enumerated'],
       ['a snapshot that throws', [{ status: 255, stdout: raceOutput }, new Error('spawn failed')], false, 'snapshot-unavailable']
     ];
     for (const [name, results, proved, reason] of scenarios) {
@@ -390,7 +392,7 @@ function check(condition, name) {
         `non-zero tree kill: ${name} gives proved=${proved} (${reason})`);
       const killCalls = h.kills.filter(call => /taskkill\.exe$/i.test(call.exe));
       const snapshotCalls = h.kills.filter(call => /tasklist\.exe$/i.test(call.exe));
-      check(killCalls.length === 1 && (reason === 'root-not-listed' ? snapshotCalls.length === 0 : snapshotCalls.length === 1) &&
+      check(killCalls.length === 1 && (reason === 'root-not-enumerated' ? snapshotCalls.length === 0 : snapshotCalls.length === 1) &&
         (snapshotCalls.length === 0 || JSON.stringify(snapshotCalls[0].args) === JSON.stringify(['/FO', 'CSV', '/NH'])),
         `non-zero tree kill: ${name} uses one kill and at most one read-only snapshot`);
       if (!proved) check(h.killAll() === false && h.kills.filter(call => /taskkill\.exe$/i.test(call.exe)).length === 1,
@@ -417,7 +419,7 @@ function check(condition, name) {
     const unnamed = harness({ taskkillResults: [{ status: 255, stdout: raceOutput }, snapshot([4, 4200, 11999])] });
     unnamed.run('net.exe', [], { timeoutMs: 0 });
     check(unnamed.killAll() === true && unnamed.kills[1].opts.timeout === 5000,
-      'the proof covers every process taskkill named (not later ones), with a 5 s snapshot limit');
+      'known limit, pinned on purpose (a parent-PID check would change it): the proof covers every process taskkill named, not later ones; 5 s snapshot limit');
   }
   {
     const h = harness();
