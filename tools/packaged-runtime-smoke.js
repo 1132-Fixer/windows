@@ -1234,7 +1234,9 @@ async function run(options = {}) {
 
   assert.ok(profileIdentityHelper.includes('CreateFileW(path, FILE_READ_ATTRIBUTES, FILE_SHARE_ALL') &&
     profileIdentityHelper.includes('RootDirectory = parent.DangerousGetHandle()') &&
-    profileIdentityHelper.includes('uint access = DELETE_ACCESS | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES | SYNCHRONIZE_ACCESS;') &&
+    profileIdentityHelper.includes('uint access = DELETE_ACCESS | FILE_READ_ATTRIBUTES | SYNCHRONIZE_ACCESS;') &&
+    // Protected Windows 11 profile entries (SFAP) grant Administrators DELETE only.
+    !/uint access = [^;]*FILE_WRITE_ATTRIBUTES/.test(profileIdentityHelper) &&
     profileIdentityHelper.includes('access | FILE_LIST_DIRECTORY, FILE_SHARE_READ, out status') &&
     // Only a reparse entry may be held without list access.
     profileIdentityHelper.includes('if (withoutList && !lease.IsReparsePoint) ThrowNativeStatus(STATUS_ACCESS_DENIED);') &&

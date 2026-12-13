@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sets no machine-wide value for desktop apps by default, and the fix treated that
   as unknown. A missing machine value now follows the device setting; an explicit
   "Deny" still blocks, and any other value is still reported as not verified.
+- Fixed: on current Windows 11 builds the repair no longer stops with "The prior
+  helper profile could not be removed safely". One Windows folder in every
+  profile (`AppData\Local\Microsoft\Windows\SFAP`) lets administrators only
+  delete it, and the cleanup asked for more access than that. Cleanup now asks
+  only for delete access. A read-only file still stops the cleanup safely.
 
 6.5.0 is the first release after 6.4.0. Version 6.4.1 was prepared but never
 published, so 6.5.0 also contains every change listed under 6.4.1 below.
