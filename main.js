@@ -2686,7 +2686,11 @@ public static class FixerProfileIdentityV1 {
 
   private static EntryLease AcquireEntry(SafeFileHandle parent, string parentPath, string name) {
     int status;
-    uint access = DELETE_ACCESS | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES | SYNCHRONIZE_ACCESS;
+    // No FILE_WRITE_ATTRIBUTES: Windows 11 profile folders such as
+    // AppData\Local\Microsoft\Windows\SFAP grant Administrators only DELETE,
+    // so asking for it denies the open and the old profile cannot be removed.
+    // Delete-by-handle needs DELETE only; a readonly file still fails closed.
+    uint access = DELETE_ACCESS | FILE_READ_ATTRIBUTES | SYNCHRONIZE_ACCESS;
     SafeFileHandle child = OpenRelative(parent, name, access | FILE_LIST_DIRECTORY, FILE_SHARE_READ, out status);
     // Legacy profile junctions ("Application Data") deny Everyone list access.
     // Only a reparse entry may be held without it; it is never enumerated.
