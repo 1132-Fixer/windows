@@ -401,6 +401,23 @@ function check(condition, name) {
     h.run('net.exe', [], { timeoutMs: 0 });
     check(h.killAll() === false && h.kills.length === 1,
       'a non-zero kill without output naming the root takes no snapshot and stays unproved');
+    const timedOut = harness({ taskkillResults: [
+      { status: null, error: Object.assign(new Error('t'), { code: 'ETIMEDOUT' }), stdout: raceOutput }, snapshot([4200])] });
+    timedOut.run('net.exe', [], { timeoutMs: 0 });
+    check(timedOut.killAll() === false && timedOut.kills.length === 1 &&
+      timedOut.lines.some(item => /snapshotProof=none/.test(item.line)),
+      'a timed-out taskkill never reaches the snapshot proof');
+    const encoded = harness({ taskkillResults: [{ status: 0 }] });
+    encoded.run('net.exe', [], { timeoutMs: 0 });
+    encoded.killAll();
+    check(encoded.kills[0].opts.encoding === 'latin1' && encoded.kills[0].opts.timeout === 10000,
+      'the tree kill captures its output as text within the unchanged 10 s limit');
+    // Documented limit, the same as a status-0 taskkill: a process that taskkill
+    // never enumerated (started after enumeration) is not part of the proof.
+    const unnamed = harness({ taskkillResults: [{ status: 255, stdout: raceOutput }, snapshot([4, 4200, 11999])] });
+    unnamed.run('net.exe', [], { timeoutMs: 0 });
+    check(unnamed.killAll() === true && unnamed.kills[1].opts.timeout === 5000,
+      'the proof covers every process taskkill named (not later ones), with a 5 s snapshot limit');
   }
   {
     const h = harness();

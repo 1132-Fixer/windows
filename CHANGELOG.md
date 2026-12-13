@@ -31,9 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed: closing the app while it is checking or repairing no longer leaves it
   unable to exit. Windows can report an error when it stops a helper program
   whose own short-lived child already ended. The app now confirms with one
-  read-only process list that every stopped program is gone. It still never
-  stops the same program twice, and any program that is still running keeps
-  the app open as before.
+  read-only process list that every program Windows reported stopping is gone.
+  It still never stops the same program twice, and any of those programs that
+  is still running keeps the app open as before.
 
 6.5.0 is the first release after 6.4.0. Version 6.4.1 was prepared but never
 published, so 6.5.0 also contains every change listed under 6.4.1 below.

@@ -408,18 +408,28 @@ async function run(options = {}) {
       app.emit('close');
     };
     const launcher = { launch: async () => app };
+    let delayCalls = 0;
+    const delayWaiters = [];
     const delay = () => new Promise(resolve => {
       releaseDelay = resolve;
+      delayCalls++;
       markDelayReady();
+      for (const waiter of delayWaiters.splice(0)) waiter();
     });
+    const waitForDelayCall = count => delayCalls >= count ? Promise.resolve()
+      : new Promise(resolve => delayWaiters.push(() => resolve(waitForDelayCall(count))));
     const custody = new Set();
     const context = { custody };
     vm.createContext(context);
-    vm.runInContext(`const unresolvedRawLaunchCustody = this.custody;\nconst RAW_CLOSE_DEADLINE_MS = 90000;\n${productionFunction('rawLaunchProbe')}\nthis.rawLaunchProbe = rawLaunchProbe;`, context);
+    // The deadline comes from the production declaration, never a test copy.
+    const deadlineDeclaration = source.match(/^const RAW_CLOSE_DEADLINE_MS = \d+;$/m);
+    assert.ok(deadlineDeclaration, 'the production raw-launch close deadline is declared once');
+    vm.runInContext(`const unresolvedRawLaunchCustody = this.custody;\n${deadlineDeclaration[0]}\n${productionFunction('rawLaunchProbe')}\nthis.rawLaunchProbe = rawLaunchProbe;`, context);
     return {
       child, app, custody,
       run: () => context.rawLaunchProbe('fixture.exe', launcher, delay),
       waitForDelay: () => delayReady,
+      waitForDelayCall,
       releaseDelay: () => releaseDelay(),
       releaseClose: () => releaseClose && releaseClose(),
       closeCalls: () => closeCalls
@@ -469,7 +479,7 @@ async function run(options = {}) {
     const pending = h.run();
     await h.waitForDelay();
     h.releaseDelay();
-    for (let i = 0; i < 5; i++) await Promise.resolve();
+    await h.waitForDelayCall(2); // the probe has armed its close deadline
     h.releaseDelay(); // the close deadline elapses; close() is still pending
     const result = await pending;
     assert.equal(result.why, 'managed-close-deadline');

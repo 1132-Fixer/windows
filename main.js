@@ -1192,9 +1192,12 @@ function terminateChildTree(child) {
   if (!result.treeTerminated && Number.isInteger(evidence.status) && !evidence.error && !evidence.signal) {
     // taskkill /T exits non-zero when a tree member ends on its own while the
     // tree is being killed (a short-lived probe such as reg.exe), even though
-    // every member is gone. Measured: 255 in 5 of 60 kills of a probing
-    // PowerShell tree. Prove the outcome with one read-only snapshot instead:
-    // never a second kill, never a retry of the PID.
+    // every member it named is gone. Measured: 255 in 5 of 60 kills of a
+    // probing PowerShell tree (windows PR #323). Prove the outcome with one
+    // read-only snapshot instead: never a second kill, never a retry of the PID.
+    // The proof reaches the same standard as a status-0 taskkill: every
+    // process taskkill enumerated is gone. Like status 0, it cannot see a
+    // process started after taskkill enumerated the tree.
     const proof = proveTreeAbsent(custody.pid, killOutput);
     result.snapshotProof = proof.reason;
     result.treeTerminated = proof.proved;
@@ -1205,7 +1208,8 @@ function terminateChildTree(child) {
 // Proof for a non-zero taskkill: the output must name the root PID, and one
 // complete process snapshot taken afterwards must contain none of the PIDs
 // the output names (this process excepted). A live PID, a reused PID, a
-// partial or failed snapshot all leave termination unproved.
+// partial or failed snapshot all leave termination unproved. Worst case on the
+// quit path: taskkill 10 s plus this snapshot 5 s of main-thread block per child.
 function proveTreeAbsent(rootPid, killOutput) {
   const listed = [...new Set((String(killOutput).match(/\d+/g) || []).map(Number))]
     .filter(pid => Number.isSafeInteger(pid) && pid > 4 && pid !== process.pid);
@@ -1214,7 +1218,7 @@ function proveTreeAbsent(rootPid, killOutput) {
   try {
     snapshot = spawnWindowsToolSync('tasklist.exe', ['/FO', 'CSV', '/NH'], {
       windowsHide: true,
-      timeout: 10000,
+      timeout: 5000,
       encoding: 'latin1'
     });
   } catch (_) {

@@ -859,7 +859,7 @@ async function runSecondInstance(page) {
   const t0 = Date.now();
   const exit = await observeSecondInstance(EXE);
   if (!exit.terminationProved) {
-    failed('single-instance.second-launch-exits', 'second instance still running after 15 s');
+    failed('single-instance.second-launch-exits', 'second instance still running after 15 s; it may still be running in this disposable guest');
     // No further launch may overlap the unresolved instance; end with a report.
     console.error('packaged-acceptance: second-instance custody is unresolved; no further launches; the run ends as failed');
     finish(); return;
@@ -1190,7 +1190,7 @@ function rawLaunchSucceeded(receipt, fatalOutput) {
     // No further launch may overlap the unresolved app. The run ends here as a
     // failure with a written report instead of waiting forever.
     console.error('packaged-acceptance: managed launch custody is unresolved; no further launches; the run ends as failed');
-    failed('raw-launch-custody', `the raw-launch app did not prove it closed (${raw.why}); no further launch was started`);
+    failed('raw-launch-custody', `the raw-launch app did not prove it closed (${raw.why}); no further launch was started; the app may still be running in this disposable guest`);
     finish(); return;
   }
 
