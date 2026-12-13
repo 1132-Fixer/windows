@@ -1142,7 +1142,8 @@ function terminateChildTree(child) {
     taskkillError: null,
     taskkillSignal: null,
     taskkillAttempts: [],
-    parentIdentifiable: false
+    parentIdentifiable: false,
+    snapshotProof: null
   };
   const custody = child && childTreeCustody.get(child);
   const parentIsIdentifiable = !!(custody && Number.isInteger(custody.pid) && custody.pid > 0 &&
@@ -1167,11 +1168,14 @@ function terminateChildTree(child) {
   // tree-kill attempt. No later path may target that PID again.
   custody.treeKillAttempted = true;
   const evidence = { attempt: 1, status: null, error: null, signal: null };
+  let killOutput = '';
   try {
     const killed = spawnWindowsToolSync('taskkill.exe', ['/PID', String(custody.pid), '/T', '/F'], {
       windowsHide: true,
-      timeout: 10000
+      timeout: 10000,
+      encoding: 'latin1'
     });
+    killOutput = `${(killed && killed.stdout) || ''}\n${(killed && killed.stderr) || ''}`;
     evidence.status = Number.isInteger(killed && killed.status) ? killed.status : null;
     evidence.error = killed && killed.error
       ? String(killed.error.code || killed.error.name || 'process-error')
@@ -1185,7 +1189,48 @@ function terminateChildTree(child) {
   result.taskkillError = evidence.error;
   result.taskkillSignal = evidence.signal;
   result.treeTerminated = evidence.status === 0 && !evidence.error && !evidence.signal;
+  if (!result.treeTerminated && Number.isInteger(evidence.status) && !evidence.error && !evidence.signal) {
+    // taskkill /T exits non-zero when a tree member ends on its own while the
+    // tree is being killed (a short-lived probe such as reg.exe), even though
+    // every member is gone. Measured: 255 in 5 of 60 kills of a probing
+    // PowerShell tree. Prove the outcome with one read-only snapshot instead:
+    // never a second kill, never a retry of the PID.
+    const proof = proveTreeAbsent(custody.pid, killOutput);
+    result.snapshotProof = proof.reason;
+    result.treeTerminated = proof.proved;
+  }
   return result;
+}
+
+// Proof for a non-zero taskkill: the output must name the root PID, and one
+// complete process snapshot taken afterwards must contain none of the PIDs
+// the output names (this process excepted). A live PID, a reused PID, a
+// partial or failed snapshot all leave termination unproved.
+function proveTreeAbsent(rootPid, killOutput) {
+  const listed = [...new Set((String(killOutput).match(/\d+/g) || []).map(Number))]
+    .filter(pid => Number.isSafeInteger(pid) && pid > 4 && pid !== process.pid);
+  if (!listed.includes(rootPid)) return { proved: false, reason: 'root-not-listed' };
+  let snapshot;
+  try {
+    snapshot = spawnWindowsToolSync('tasklist.exe', ['/FO', 'CSV', '/NH'], {
+      windowsHide: true,
+      timeout: 10000,
+      encoding: 'latin1'
+    });
+  } catch (_) {
+    return { proved: false, reason: 'snapshot-unavailable' };
+  }
+  if (!snapshot || snapshot.error || snapshot.signal || snapshot.status !== 0) {
+    return { proved: false, reason: 'snapshot-unavailable' };
+  }
+  const live = new Set();
+  for (const line of String(snapshot.stdout || '').split(/\r?\n/)) {
+    const match = /^"[^"]*","(\d+)"/.exec(line);
+    if (match) live.add(Number(match[1]));
+  }
+  if (!live.has(process.pid)) return { proved: false, reason: 'snapshot-incomplete' };
+  if (listed.some(pid => live.has(pid))) return { proved: false, reason: 'tree-member-running' };
+  return { proved: true, reason: 'snapshot-absent' };
 }
 
 function terminationEvidence(result) {
@@ -1196,7 +1241,8 @@ function terminationEvidence(result) {
     ` taskkillStatus=${result.taskkillStatus === null ? 'none' : result.taskkillStatus}` +
     ` taskkillError=${result.taskkillError || 'none'}` +
     ` taskkillSignal=${result.taskkillSignal || 'none'}` +
-    ` parentIdentifiable=${result.parentIdentifiable}`;
+    ` parentIdentifiable=${result.parentIdentifiable}` +
+    ` snapshotProof=${result.snapshotProof || 'none'}`;
 }
 
 function killActiveChildren() {

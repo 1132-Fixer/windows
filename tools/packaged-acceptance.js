@@ -860,8 +860,9 @@ async function runSecondInstance(page) {
   const exit = await observeSecondInstance(EXE);
   if (!exit.terminationProved) {
     failed('single-instance.second-launch-exits', 'second instance still running after 15 s');
-    console.error('packaged-acceptance: second-instance custody is unresolved; blocking further launches and completion');
-    await new Promise(() => {});
+    // No further launch may overlap the unresolved instance; end with a report.
+    console.error('packaged-acceptance: second-instance custody is unresolved; no further launches; the run ends as failed');
+    finish(); return;
   } else if (exit.launchFailed) {
     failed('single-instance.second-launch-exits', 'second instance could not be launched safely');
   } else {
@@ -1020,6 +1021,7 @@ async function prepareTestCopy() {
 // A close failure retains the adapter object and the caller blocks before any
 // later launch or process exit.
 const unresolvedRawLaunchCustody = new Set();
+const RAW_CLOSE_DEADLINE_MS = 90000;
 async function rawLaunchProbe(exe, launcher = electron, delay = sleep) {
   let app = null;
   let child = null;
@@ -1047,11 +1049,23 @@ async function rawLaunchProbe(exe, launcher = electron, delay = sleep) {
     child.on('exit', code => { exitObserved = true; exitCode = code; });
     await delay(12000);
     const reachedDeadline = !exitObserved;
+    // close() has no deadline of its own: an app that refuses to quit would
+    // otherwise hold the driver forever with no report (seen on a slow guest).
+    let closeDeadlineReached = false;
     try {
-      if (!appClosed) await app.close();
+      if (!appClosed) {
+        await Promise.race([
+          app.close(),
+          delay(RAW_CLOSE_DEADLINE_MS).then(() => {
+            if (appClosed) return;
+            closeDeadlineReached = true;
+            throw new Error('managed-close-deadline');
+          })
+        ]);
+      }
     } catch (_) {
-      return { why: 'managed-close-failed', timedOut: reachedDeadline,
-        terminationProved: false, out: out.slice(-4000) };
+      return { why: closeDeadlineReached ? 'managed-close-deadline' : 'managed-close-failed',
+        timedOut: reachedDeadline, terminationProved: false, out: out.slice(-4000) };
     }
     unresolvedRawLaunchCustody.delete(app);
     return {
@@ -1173,8 +1187,11 @@ function rawLaunchSucceeded(receipt, fatalOutput) {
   const rawOk = rawLaunchSucceeded(raw, rawFatal);
   (rawOk ? passed : failed)('raw-launch', `${raw.why}; terminationProved=${raw.terminationProved}; ${rawFatal ? 'renderer/GPU launch failure in stderr' : 'no fatal child-launch error in 12 s'}`, { stderrTail: raw.out.split(/\r?\n/).filter(Boolean).slice(-12) });
   if (!raw.terminationProved) {
-    console.error('packaged-acceptance: managed launch custody is unresolved; blocking further launches and completion');
-    await new Promise(() => {});
+    // No further launch may overlap the unresolved app. The run ends here as a
+    // failure with a written report instead of waiting forever.
+    console.error('packaged-acceptance: managed launch custody is unresolved; no further launches; the run ends as failed');
+    failed('raw-launch-custody', `the raw-launch app did not prove it closed (${raw.why}); no further launch was started`);
+    finish(); return;
   }
 
   const main = await runLanding(1, 'scale100');

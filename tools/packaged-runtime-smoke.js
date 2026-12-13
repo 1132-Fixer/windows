@@ -415,7 +415,7 @@ async function run(options = {}) {
     const custody = new Set();
     const context = { custody };
     vm.createContext(context);
-    vm.runInContext(`const unresolvedRawLaunchCustody = this.custody;\n${productionFunction('rawLaunchProbe')}\nthis.rawLaunchProbe = rawLaunchProbe;`, context);
+    vm.runInContext(`const unresolvedRawLaunchCustody = this.custody;\nconst RAW_CLOSE_DEADLINE_MS = 90000;\n${productionFunction('rawLaunchProbe')}\nthis.rawLaunchProbe = rawLaunchProbe;`, context);
     return {
       child, app, custody,
       run: () => context.rawLaunchProbe('fixture.exe', launcher, delay),
@@ -462,11 +462,30 @@ async function run(options = {}) {
     assert.equal(result.terminationProved, false);
     assert.equal(h.custody.has(h.app), true, 'unresolved adapter custody is retained');
   }
+  {
+    // An app that never finishes closing: the bounded close ends the probe
+    // with unproved termination instead of holding the driver forever.
+    const h = rawProbeHarness({ holdClose: true });
+    const pending = h.run();
+    await h.waitForDelay();
+    h.releaseDelay();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    h.releaseDelay(); // the close deadline elapses; close() is still pending
+    const result = await pending;
+    assert.equal(result.why, 'managed-close-deadline');
+    assert.equal(result.terminationProved, false);
+    assert.equal(h.custody.has(h.app), true, 'a close past its deadline keeps adapter custody');
+  }
   const rawProbeSource = productionFunction('rawLaunchProbe');
+  const unresolvedStart = source.indexOf('if (!raw.terminationProved) {');
+  const unresolvedBlock = source.slice(unresolvedStart, source.indexOf('\n  }\n', unresolvedStart));
   assert.ok(!rawProbeSource.includes('taskkill') && !rawProbeSource.includes('child.kill') &&
-    source.includes('managed launch custody is unresolved; blocking further launches and completion') &&
-    source.includes('await new Promise(() => {})'),
-  'raw launch never targets a bare PID and unresolved custody blocks overlap/completion');
+    rawProbeSource.includes('delay(RAW_CLOSE_DEADLINE_MS)') &&
+    unresolvedStart >= 0 && unresolvedBlock.includes("failed('raw-launch-custody'") &&
+    unresolvedBlock.includes('finish(); return;') &&
+    unresolvedStart < source.indexOf("const main = await runLanding(1, 'scale100');") &&
+    !source.includes('await new Promise(() => {})'),
+  'raw launch never targets a bare PID; unresolved custody starts no further launch and ends with a failed report');
   checks++;
 
   const secondHarness = () => {
@@ -476,6 +495,7 @@ async function run(options = {}) {
     let spawnCalls = 0;
     let killCalls = 0;
     let pageCalls = 0;
+    let finishCalls = 0;
     const records = [];
     child.kill = () => { killCalls++; };
     const fakeChildProcess = Object.freeze({
@@ -497,6 +517,7 @@ async function run(options = {}) {
       clearTimeout: () => {},
       failed: (id, detail) => records.push({ id, status: 'failed', detail }),
       passed: (id, detail) => records.push({ id, status: 'passed', detail }),
+      finish: () => { finishCalls++; },
       console: { error: () => {} }
     };
     vm.createContext(context);
@@ -514,6 +535,7 @@ async function run(options = {}) {
       child, context, records,
       run: () => context.runSecondInstance(page),
       fireDeadline: () => deadline(),
+      finishCalls: () => finishCalls,
       killCalls: () => killCalls,
       spawnCalls: () => spawnCalls,
       pageCalls: () => pageCalls
@@ -537,10 +559,8 @@ async function run(options = {}) {
     const h = secondHarness();
     const pending = h.run();
     h.fireDeadline();
-    let settled = false;
-    pending.then(() => { settled = true; });
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(settled, false, 'the real caller blocks after unresolved timeout custody');
+    await pending;
+    assert.equal(h.finishCalls(), 1, 'the real caller ends the run with a report after unresolved timeout custody');
     assert.equal(h.spawnCalls(), 1);
     assert.equal(h.killCalls(), 0, 'an unresolved second instance is retained without a bare-PID kill');
     assert.equal(h.context.custody.has(h.child), true);
@@ -553,8 +573,9 @@ async function run(options = {}) {
   assert.ok(source.includes("const { spawn } = require('child_process');") &&
     secondSource.includes('observeSecondInstance(EXE)') &&
     !secondSource.includes('child.kill') &&
-    source.includes('second-instance custody is unresolved; blocking further launches and completion'),
-  'default spawn binding and real caller retain unresolved custody without a PID kill');
+    source.includes('second-instance custody is unresolved; no further launches; the run ends as failed') &&
+    /second-instance custody is unresolved[^\n]*\n\s*finish\(\); return;/.test(secondSource),
+  'default spawn binding and real caller keep unresolved custody without a PID kill and end with a failed report');
   checks++;
   assert.ok(source.includes("'fix.completes-successfully'") && source.includes('fixJourneySucceeded(done.state)'),
     'the terminal Fix now result uses the strict success predicate');
