@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed: on a slow PC the startup check no longer ends with "Unable to complete"
   every time. Each check step now allows 40 seconds instead of 20, because
   Windows PowerShell can take more than 10 seconds to start there.
+- Fixed: on a standard Windows 11 PC the fix no longer ends with "some items need
+  attention" because camera and microphone access could not be granted. Windows
+  sets no machine-wide value for desktop apps by default, and the fix treated that
+  as unknown. Only an explicit "Deny" now blocks the helper's camera and
+  microphone access.
 
 6.5.0 is the first release after 6.4.0. Version 6.4.1 was prepared but never
 published, so 6.5.0 also contains every change listed under 6.4.1 below.
