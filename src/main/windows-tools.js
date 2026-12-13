@@ -7,7 +7,8 @@ const path = require('path');
 const WINDOWS_TOOLS = Object.freeze([
   'powershell.exe', 'taskkill.exe', 'robocopy.exe', 'icacls.exe',
   'takeown.exe', 'net.exe', 'reg.exe', 'sc.exe', 'attrib.exe',
-  'cmd.exe', 'whoami.exe', 'quser.exe', 'logoff.exe', 'msiexec.exe'
+  'cmd.exe', 'whoami.exe', 'quser.exe', 'logoff.exe', 'msiexec.exe',
+  'tasklist.exe'
 ]);
 const TOOL_NAMES = new Set(WINDOWS_TOOLS);
 
