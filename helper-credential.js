@@ -83,6 +83,9 @@ function launcherScriptContent(fixUser, zoomPath, zoomDir) {
     `# (CurrentUser scope) in ${CRED_BLOB_NAME} next to this script, and only`,
     `# the Windows account that ran the fix can unseal it.`,
     `$ErrorActionPreference = 'Stop'`,
+    // Inbox modules only: started from a PowerShell 7 process, the inherited
+    // module path breaks ConvertTo-SecureString.
+    `$env:PSModulePath = Join-Path $PSHOME 'Modules'`,
     `try {`,
     `  Add-Type -AssemblyName System.Security`,
     `  $sealed = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '${CRED_BLOB_NAME}'))`,

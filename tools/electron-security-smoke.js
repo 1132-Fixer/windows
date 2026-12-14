@@ -122,22 +122,22 @@ console.log('electron-security-smoke: preload and main stay on the allowlist');
 
 console.log('electron-security-smoke: Explore destinations (directive 2026-08-23)');
 {
-  // Renderer sends KEYS; main owns the URL map. Exactly these eight
-  // destinations, each pinned to its exact URL. Prime Hosting joined the
-  // map in the Explore redesign (issue #185); every other URL is
-  // unchanged, and this table is what proves it.
+  // Keep the reviewed public catalog separate from the runtime map.
   const WANT = {
     fixer: 'https://botify-network.com/apps/1132-fixer',
     botify: 'https://botify-network.com/',
+    primeHosting: 'https://primehosting.dev/',
     gifDirectory: 'https://gif.directory/',
-    kickbot: 'https://botify-network.com/apps/botifykickbot',
-    modbot: 'https://botify-network.com/apps/botify-guard',
+    guard: 'https://botify-network.com/apps/botify-guard',
+    pnpDirectory: 'https://botify-network.com/apps/pnp-directory',
+    pnpLive: 'https://botify-network.com/apps/pnp-directory-live',
     emojiGenerator: 'https://botify-network.com/apps/emoji-generator-bot',
     makeItGif: 'https://botify-network.com/apps/makeitgif',
-    primeHosting: 'https://primehosting.dev/',
+    waveportSync: 'https://botify-network.com/waveport#sync',
+    waveportPlayer: 'https://botify-network.com/waveport#player',
   };
   check(Object.keys(es.EXPLORE_DESTINATIONS).sort().join(',') === Object.keys(WANT).sort().join(','),
-    'exactly the eight approved destination keys');
+    'exactly the eleven approved destination keys');
   for (const [key, url] of Object.entries(WANT)) {
     check(es.exploreDestinationUrl(key) === url, `${key} resolves only to ${url}`);
   }
@@ -147,10 +147,15 @@ console.log('electron-security-smoke: Explore destinations (directive 2026-08-23
     'every destination URL passes the external allowlist');
   // Unknown keys, URL-shaped values, and arbitrary approved-host PATHS are
   // rejected at the map…
-  for (const bad of ['github', '', null, undefined, 42, 'https://evil.example/',
+  for (const bad of ['kickbot', 'modbot', 'waitingRoomAttendant', 'waveportRoute', 'github', '', null, undefined, 42, 'https://evil.example/',
                      'https://botify-network.com/apps/not-approved', '/apps/botifykickbot',
                      '__proto__', 'toString']) {
     check(es.exploreDestinationUrl(bad) === null, `destination ${JSON.stringify(bad)} rejected`);
+  }
+  check(new Set(Object.values(es.EXPLORE_DESTINATIONS)).size === Object.keys(WANT).length,
+    'every card has a distinct URL including the WavePort section');
+  for (const retired of ['kickbot', 'modbot', 'waitingRoomAttendant']) {
+    check(!es.validateInvoke('open-explore-destination', [retired]).ok, `schema rejects retired key ${retired}`);
   }
   // …and at the IPC schema layer, so the handler never sees them.
   for (const key of Object.keys(WANT)) {
@@ -175,7 +180,7 @@ console.log('electron-security-smoke: Explore destinations (directive 2026-08-23
   const indexSrc = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const rendererSrc = fs.readFileSync(path.join(ROOT, 'renderer.js'), 'utf8');
   const messages = require('../messages.js');
-  check(indexSrc.includes('id="btnExplore"') && />Explore</.test(indexSrc), 'footer Explore control present');
+  check(indexSrc.includes('id="btnExplore"') && />Explore</.test(indexSrc), 'About offers Explore');
   check(!indexSrc.includes('Visit Website'), 'Visit Website footer label gone');
   check(/id="exploreOverlay"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="exploreTitle"/.test(indexSrc.replace(/\s+/g, ' ')),
     'explore modal is a labelled aria-modal dialog');
@@ -188,19 +193,22 @@ console.log('electron-security-smoke: Explore destinations (directive 2026-08-23
   // as membership, because a reordering is invisible to a set check and
   // is exactly what a careless edit produces.
   check(messages.EXPLORE_VIEW.map(d => d.id).join(',') ===
-        'fixer,botify,primeHosting,gifDirectory,kickbot,modbot,emojiGenerator,makeItGif',
+        'fixer,botify,primeHosting,gifDirectory,guard,pnpDirectory,pnpLive,emojiGenerator,makeItGif,waveportSync,waveportPlayer',
     'destination order matches the approved hierarchy');
 
   const byId = Object.fromEntries(messages.EXPLORE_VIEW.map(d => [d.id, d]));
   const WANT_COPY = {
-    fixer:          ['1132 Fixer',      'Project website',                 'featured'],
-    botify:         ['Botify Network',  'Network home',                    'organizations'],
-    primeHosting:   ['Prime Hosting',   'Hosting and developer services',  'organizations'],
-    gifDirectory:   ['GIF Directory',   'Organize and discover GIFs',      'organizations'],
-    kickbot:        ['BotifyKickBot',   'Moderation bot',                  'bots'],
-    modbot:         ['Botify Guard',    'Community management bot',        'bots'],
-    emojiGenerator: ['Emoji Generator', 'Create custom emoji',             'creative-tools'],
-    makeItGif:      ['Make It GIF',     'Create and convert GIFs',         'creative-tools'],
+    fixer: ['1132 Fixer', 'Project website', 'featured'],
+    botify: ['Botify Network', 'Browse all products', 'organizations'],
+    primeHosting: ['PRIME Hosting Dev', 'Developer projects', 'organizations'],
+    gifDirectory: ['GIF Directory', 'Find and save GIFs', 'organizations'],
+    guard: ['Botify Guard', 'Moderate groups', 'community'],
+    pnpDirectory: ['PnP Directory', 'Find groups', 'community'],
+    pnpLive: ['PnP Directory Live', 'See live activity', 'community'],
+    emojiGenerator: ['Emoji Generator Bot', 'Create custom emoji', 'media'],
+    makeItGif: ['MakeItGIF', 'Turn videos into GIFs', 'media'],
+    waveportSync: ['WavePort Sync', 'Sync your SoundCloud library', 'media'],
+    waveportPlayer: ['WavePort Player', 'Play local music', 'media'],
   };
   for (const [id, [name, description, category]] of Object.entries(WANT_COPY)) {
     check(byId[id] && byId[id].name === name, `${id} is named "${name}"`);
@@ -213,7 +221,7 @@ console.log('electron-security-smoke: Explore destinations (directive 2026-08-23
   check(!messages.EXPLORE_VIEW.some(d => /App page/i.test(d.description || '')),
     'no placeholder "App page" descriptions remain');
   check(messages.EXPLORE_CATEGORIES.map(c => c.id).join(',') ===
-        'featured,organizations,bots,creative-tools',
+        'featured,organizations,community,media',
     'exactly the four approved categories, in order');
 
   check(messages.EXPLORE_VIEW.filter(d => d.featured).map(d => d.id).join(',') === 'fixer',
@@ -240,6 +248,25 @@ console.log('electron-security-smoke: Explore destinations (directive 2026-08-23
   // corrupt install, never for a product we simply never supplied a logo for.
   check(messages.EXPLORE_VIEW.every(d => d.icon !== null),
     'no destination falls back to the generic globe in normal operation');
+  // A valid PNG belonging to a different product is still a broken card.
+  const marks = {
+    botify: '134b1bc9ca7cbd9cfb33d17b21be547671dc5821334f63db091f2044d5f34adc',
+    primeHosting: '7751f5f83b06dce0838d63976c446d01a89ad43feed1427dd55cd52224b5571e',
+    gifDirectory: '125f850734d2f581e25ad654c134d0c458290eddcc8e91bbd10e295014ad37eb',
+    guard: '9a1d3ba145f9cb7f964045545a0226510b9cc60b22d607cbd3aeefa889b11a81',
+    pnpDirectory: '22c3ccea26e32f8bb40e6113fc7935180b1388e70aede436e0c3d2c2615490f6',
+    pnpLive: 'a8a7aeeabc394a378a2ae3af45806c7c8c0dac3fc0268e4e48be8be9f0cfda6d',
+    emojiGenerator: 'ec481536d7abb9e4f568d6015051ec7b2b428587113925ade427d1c3a0ce7540',
+    makeItGif: '93593637fd4cc62f3a2e052e724f3cfb88513202fdce0222f78df9b97137eaaa',
+    waveportSync: 'be87afd3072b1f71087e06ee02df0378424a8d8c9d2a3b223b978073727c62ce',
+    waveportPlayer: '882ace21510bb62355944c571c268864ef37dce70da76d3fd3c255ea15795d28',
+  };
+  check(Object.keys(marks).length === viewIds.length - 1, 'every network mark is pinned');
+  for (const [id, expected] of Object.entries(marks)) {
+    const bytes = fs.readFileSync(path.join(ROOT, byId[id].icon));
+    check(require('node:crypto').createHash('sha256').update(bytes).digest('hex') === expected,
+      `${id} uses the reviewed artwork`);
+  }
   // The three logos supplied on issue #185, at their canonical paths.
   for (const asset of ['make-it-gif.png', 'gif-directory.png', 'prime-hosting.png']) {
     check(fs.existsSync(path.join(ROOT, 'assets/explore', asset)), `supplied asset ${asset} is in the repo`);
@@ -275,7 +302,7 @@ console.log('electron-security-smoke: Explore destinations (directive 2026-08-23
   check(/exploreOverlay\.addEventListener\('keydown'/.test(rendererSrc) && /Escape/.test(rendererSrc),
     'Escape closes the modal');
   check(/releaseExploreTrap = installFocusTrap\(exploreOverlay\)/.test(rendererSrc),
-    'focus is trapped and restored to the Explore button on close');
+    'focus is trapped and restored to the About button on close');
 
   // Project disclosure (addendum): rendered into shell + Explore from the
   // single DISCLOSURE catalog; no unsupported Zoom-endorsement wording in
@@ -400,8 +427,27 @@ console.log('electron-security-smoke: path validation and PS quoting');
     } catch (err) {
       check(false, `allowed invoke threw: ${err && err.message}`);
     }
-    fake.handle('submit-feedback', async () => ({ success: true }));
+    let delivered = false;
+    fake.handle('submit-feedback', async (_event, ...args) => ({ ...args[4], success: delivered }));
     const fb = registered.find((r) => r.channel === 'submit-feedback').listener;
+    const source = { sender: {} };
+    const chosen = { markdown: 'chosen fixture', consent: true };
+    const args = ['Bug Report', 'fixture', undefined, undefined, chosen];
+    await es.issueReport(source.sender, async () => ({ success: true, markdown: chosen.markdown }), true);
+    await es.issueReport(source.sender, async () => ({ success: true, markdown: 'other preview' }));
+    check((await fb(source, ...args)).markdown === chosen.markdown, 'chosen diagnostics survive wrapped submission');
+    delivered = true;
+    check((await fb(source, ...args)).success, 'failed submission preserves the attachment for retry');
+    check(await fb(source, ...args).then(() => false, () => true), 'delivered diagnostics cannot be replayed');
+    await es.issueReport(source.sender, async () => ({ success: true, markdown: chosen.markdown }), true);
+    for (const [event, values] of [[{ sender: {} }, args], [source, [...args, 'extra']],
+      [source, ['Contact', ...args.slice(1)]], [source, [...args.slice(0, 4), { ...chosen, consent: false }]],
+      [source, [...args.slice(0, 4), { ...chosen, markdown: 'changed' }]]]) {
+      const refused = await fb(event, ...values).then(() => false, () => true);
+      check(refused, 'reject foreign, excess, non-bug, unapproved or changed diagnostics');
+    }
+    es.withdrawAttachment(source.sender);
+    check(await fb(source, ...args).then(() => false, () => true), 'withdrawn attachment cannot be submitted');
     try {
       await fb({}, 'powershell', 'Get-Process');
       check(false, 'invalid submit-feedback should reject');
@@ -423,6 +469,32 @@ console.log('electron-security-smoke: path validation and PS quoting');
   const localRequires = (preloadSrc.match(/require\((['"])(\.{1,2}\/|[A-Za-z]:\\)[^'"]*\1\)/g) || []);
   check(localRequires.length === 0, `sandboxed preload requires no repository module (${localRequires.join(', ') || 'none'})`);
   check(/require\(['"]electron['"]\)/.test(preloadSrc), 'preload requires only electron');
+
+  const sender = {};
+  let stored = '';
+  const clipboard = {
+    writeText(value) { stored = value.replace(/\r?\n/g, '\r\n'); },
+    readText() { return stored; }
+  };
+  const build = async () => ({ success: true, markdown: 'whole\nreport' });
+  const report = await es.issueReport(sender, build);
+  check(!es.validateInvoke('copy-support-report', ['selected text']).ok, 'no free text clipboard IPC');
+  check(es.validateInvoke('copy-support-report', [report.copyId]).ok, 'issued handle passes validation');
+  check(!es.copyReport({}, report.copyId, clipboard) && !stored, 'other window cannot copy this report');
+  check(es.copyReport(sender, report.copyId, clipboard) && stored === 'whole\r\nreport', 'entire report with Windows newlines');
+  check(!es.copyReport(sender, report.copyId, { writeText() { throw Error('busy'); } }), 'busy clipboard fails');
+  check(!es.copyReport(sender, report.copyId, { ...clipboard, readText: () => 'whole' }), 'truncated copy fails');
+  check(es.copyReport(sender, report.copyId, clipboard), 'retry after failure keeps original report');
+  let finish;
+  const stale = es.issueReport(sender, () => new Promise(resolve => { finish = resolve; }));
+  check(!es.copyReport(sender, report.copyId, clipboard), 'regenerating invalidates previous report');
+  const fresh = await es.issueReport(sender, build);
+  finish({ success: true, markdown: 'out of date' });
+  check(!(await stale).success && es.copyReport(sender, fresh.copyId, clipboard), 'late report cannot replace current handle');
+  check(!es.releaseReport(sender, report.copyId) && !es.releaseReport({}, fresh.copyId),
+    'closing an older or different window cannot discard the current report');
+  check(es.releaseReport(sender, fresh.copyId) && !es.copyReport(sender, fresh.copyId, clipboard),
+    'closed report cannot write again');
 
   if (failures) {
     console.error(`\nelectron-security-smoke: ${failures} FAIL`);

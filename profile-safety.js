@@ -341,7 +341,6 @@ try {
   if (@($before | Where-Object { $_.SID -and [string]$_.SID.Value -ieq $createdSid }).Count -ne 0) {
     throw 'created helper SID is not fresh'
   }
-  $createdSidObject = [Security.Principal.SecurityIdentifier]::new($createdSid)
   foreach ($verification in @('before-membership', 'after-membership')) {
     $createPhase = 'verify'
     $after = @(& $getUser -EA Stop)
@@ -365,7 +364,8 @@ try {
       $alreadyMember = @($membersBefore | Where-Object { $_.SID -and [string]$_.SID.Value -ieq $createdSid })
       if ($alreadyMember.Count -gt 1) { throw 'local Users membership is ambiguous' }
       if ($alreadyMember.Count -eq 0) {
-        & $addMember -SID $usersSid -Member $createdSidObject -EA Stop | Out-Null
+        # -Member takes LocalPrincipal: a bare SecurityIdentifier does not bind.
+        & $addMember -SID $usersSid -Member $created[0] -EA Stop | Out-Null
       }
       $users = @(& $getMembers -SID $usersSid -EA Stop)
       $admins = @(& $getMembers -SID ([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')) -EA Stop)

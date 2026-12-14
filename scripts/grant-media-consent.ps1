@@ -56,9 +56,17 @@ function Get-FixerMediaMachineState {
     }
     $base = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\' + $Device
     $parent = [string](Get-ItemProperty -LiteralPath $base -ErrorAction Stop).Value
-    $child = [string](Get-ItemProperty -LiteralPath ($base + '\NonPackaged') -ErrorAction Stop).Value
+    # Stock Windows 11 has no machine-wide NonPackaged value (measured on a clean Windows 11 Home guest,
+    # 2026-12-13): desktop apps then follow the device setting above. Only an explicit value is read;
+    # an absent key or value adds no restriction, and any value other than Allow/Deny stays unverified.
+    $child = $null
+    $childKey = $base + '\NonPackaged'
+    if (Test-Path -LiteralPath $childKey -ErrorAction Stop) {
+      $childValue = (Get-ItemProperty -LiteralPath $childKey -ErrorAction Stop).PSObject.Properties['Value']
+      if ($null -ne $childValue) { $child = [string]$childValue.Value }
+    }
     if ($parent -eq 'Deny' -or $child -eq 'Deny') { return 'MACHINE-BLOCKED' }
-    if ($parent -eq 'Allow' -and $child -eq 'Allow') { return 'ALLOW' }
+    if ($parent -eq 'Allow' -and ($null -eq $child -or $child -eq 'Allow')) { return 'ALLOW' }
   } catch { return 'UNVERIFIED' }
   return 'UNVERIFIED'
 }

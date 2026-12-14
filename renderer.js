@@ -50,7 +50,10 @@ const WIZ_PANES = {
   notice:   document.getElementById('wizNotice')
 };
 
+let paneRevision = 0;
 function setWizardPane(name) {
+  cancelExploreOffer();
+  paneRevision++;
   for (const [key, el] of Object.entries(WIZ_PANES)) {
     el.classList.toggle('active', key === name);
   }
@@ -220,8 +223,7 @@ function setStageTracker(active) {
 
 function setStageState(stage, state) {
   const el = stageTracker.querySelector(`.stage-pill[data-stage="${stage}"]`);
-  if (el) el.setAttribute('data-state', state);
-  updateFixProgress();
+  if (el && el.getAttribute('data-state') !== state) el.setAttribute('data-state', state);
 }
 
 // Thin repair progress bar (§19) — derived from the stage states, so it
@@ -244,10 +246,12 @@ function updateFixProgress() {
 function resetStages() {
   STAGE_ORDER.forEach(s => setStageState(s, 'pending'));
   lastStageLabel = '';
+  updateFixProgress();
 }
 
 function advanceStageTo(stage) {
   if (!stage) return;
+  if (repairTiming) repairTiming.stage(stage);
   let reached = false;
   for (const s of STAGE_ORDER) {
     if (s === stage) {
@@ -258,6 +262,7 @@ function advanceStageTo(stage) {
       setStageState(s, 'done');
     }
   }
+  updateFixProgress();
 }
 
 function finalizeStages(outcome) {
@@ -273,6 +278,7 @@ function finalizeStages(outcome) {
   // Mark receipt stage explicitly to outcome.
   setStageState('receipt', outcome === 'fail' ? 'fail' : (outcome === 'warn' ? 'warn' : 'done'));
   lastStageLabel = STAGE_LABEL.receipt;
+  updateFixProgress();
 }
 
 // ============================================================
@@ -681,10 +687,13 @@ async function runEnvironmentScan(opts = {}) {
 }
 
 // How long the window waits for the whole scan before it says so. Main
-// bounds every worker it starts (20 s tool check, 10 s Zoom registry
-// lookup, 20 s account and policy check), so a healthy scan cannot be this
-// slow; reaching this deadline means the app itself stopped answering.
-const SCAN_DEADLINE_MS = 60000;
+// bounds every worker it starts. The longest chain runs one after another:
+// elevation probe 5 s, operator identity 60 s, Zoom registry lookup 40 s,
+// each followed by up to 10 s to end a timed-out worker tree (135 s). The
+// 40 s tool check and 40 s account and policy check run beside that chain.
+// A healthy scan cannot be this slow; reaching this deadline means the app
+// itself stopped answering.
+const SCAN_DEADLINE_MS = 150000;
 let scanGeneration = 0;
 
 // Rejects with a named operation when the promise does not settle in time.
@@ -1007,13 +1016,14 @@ function installFocusTrap(overlay) {
   };
   overlay.addEventListener('keydown', handler);
 
-  // Focus the first focusable on open, deferred so layout settles.
-  setTimeout(() => {
+  // A quick Escape must also cancel the deferred focus transfer.
+  const focusTimer = setTimeout(() => {
     const items = getFocusable(overlay);
     if (items.length) items[0].focus();
   }, 0);
 
   return function release() {
+    clearTimeout(focusTimer);
     overlay.removeEventListener('keydown', handler);
     // Restore focus to the opener so keyboard users land back where they
     // were. Guard against the opener having been removed from the DOM.
@@ -1087,6 +1097,55 @@ function onFixButtonClick() {
 // ============================================================
 // Run Fix flow
 // ============================================================
+// Measure what reached this renderer. Never retain log text, task sources or identities.
+let repairTiming = null;
+function startRepairTiming() {
+  const started = performance.now();
+  let previous = started;
+  const stats = { headersMs: {}, maxLogGapMs: 0, gapsOver1s: 0, tasksOver50ms: null, maxTaskMs: null, tasksOver250ms: null };
+  function mark(line) {
+    const now = performance.now();
+    const gap = now - previous;
+    stats.maxLogGapMs = Math.max(stats.maxLogGapMs, Math.round(gap));
+    if (gap > 1000) stats.gapsOver1s++;
+    previous = now;
+    const header = /^\[([0-8])\/8\]/.exec(line);
+    if (header) stats.headersMs[header[1]] ??= Math.round(now - started);
+  }
+  function collect(entries) {
+    for (const entry of entries) {
+      if (entry.duration > 50) stats.tasksOver50ms++;
+      if (entry.duration > 250) stats.tasksOver250ms++;
+      stats.maxTaskMs = Math.max(stats.maxTaskMs, Math.round(entry.duration));
+    }
+  }
+  let observer;
+  if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+    observer = new PerformanceObserver(list => collect(list.getEntries()));
+    observer.observe({ type: 'longtask' });
+    stats.tasksOver50ms = stats.maxTaskMs = stats.tasksOver250ms = 0;
+  }
+  let stageStart = started;
+  let current = 'prep';
+  const stageMs = {};
+  function stage(next) {
+    if (next === current) return;
+    const now = performance.now();
+    stageMs[current] = (stageMs[current] || 0) + Math.round(now - stageStart);
+    current = next;
+    stageStart = now;
+  }
+  return { mark, stage, finish() {
+    stage(null);
+    mark('');
+    if (observer) {
+      collect(observer.takeRecords());
+      observer.disconnect();
+    }
+    return { ...stats, stageMs, totalMs: Math.round(previous - started) };
+  } };
+}
+
 async function runFix() {
   if (isRunning) return;
 
@@ -1113,7 +1172,9 @@ async function runFix() {
   addEmptyLine();
 
   try {
+    repairTiming = startRepairTiming();
     const result = await window.electronAPI.runFix();
+    repairTiming.stage('result');
 
     addEmptyLine();
     if (result && result.success) {
@@ -1131,7 +1192,7 @@ async function runFix() {
       } else if (warnings.length) {
         addFileItem(verdict.header, 'header');
         finalizeStages('warn');
-        setStatus('warn', 'Fixed (warnings)');
+        setStatus(Number.isSafeInteger(result.verifiedRepairId) && result.verifiedRepairId > 0 ? 'done' : 'warn', 'Fixed (warnings)');
       } else {
         addFileItem(verdict.header, 'header');
         finalizeStages('ok');
@@ -1206,6 +1267,7 @@ async function runFix() {
         showNoticePane('ok', WIZARD.SUCCESS_TITLE, WIZARD.SUCCESS_SUB);
       }
       setActions(outcomeActions);
+      if (!partial) offerExplore(result);
     } else {
       const res = result || {};
       addFileItem(`FIX FAILED: ${friendlyError(res.error)}`, 'failed');
@@ -1235,6 +1297,10 @@ async function runFix() {
     // Always release the run lock — the outcome branches above own the
     // action-area state.
     isRunning = false;
+    if (repairTiming) {
+      addFileItem('Repair timing ' + JSON.stringify(repairTiming.finish()));
+      repairTiming = null;
+    }
   }
 }
 
@@ -1250,6 +1316,7 @@ async function runFix() {
 const COPY_ERR_LABEL = 'Copy error details';
 copyErrBtn.addEventListener('click', async () => {
   copyErrBtn.disabled = true;
+  let copyId;
   let text = '';
   try {
     const result = await window.electronAPI.supportReport({
@@ -1257,6 +1324,7 @@ copyErrBtn.addEventListener('click', async () => {
       logTail: logBuffer.join('\n'),
       stage:   lastStageLabel
     });
+    copyId = result?.copyId;
     text = (result && result.markdown) || '';
   } catch (_) { /* no unsanitized fallback */ }
   if (!text) {
@@ -1265,10 +1333,12 @@ copyErrBtn.addEventListener('click', async () => {
     return;
   }
   try {
-    await navigator.clipboard.writeText(text);
+    if (await window.electronAPI.copySupportReport(copyId) !== true) throw new Error('Copy unavailable');
     copyErrBtn.textContent = 'Copied — paste into your support message';
   } catch (_) {
     copyErrBtn.textContent = 'Auto-copy blocked — use Feedback & Report instead';
+  } finally {
+    window.electronAPI.releaseSupportReport(copyId).catch(() => {});
   }
   setTimeout(() => {
     copyErrBtn.textContent = COPY_ERR_LABEL;
@@ -1773,6 +1843,8 @@ window.addEventListener('DOMContentLoaded', async () => {
   });
 
   api.onFixLog(({ line, kind }) => {
+    repairTiming?.mark(line);
+    if (isRunning && kind === 'header' && line.startsWith('[V] ')) advanceStageTo('receipt');
     const cls = kind === 'err' ? 'failed'
       : kind === 'header'  ? 'header'
       : kind === 'success' ? 'success'
@@ -2020,6 +2092,7 @@ function openFeedback() {
   feedbackMode = '';
   document.querySelectorAll('.fb-textarea').forEach(t => { t.value = ''; });
   attachGen++;
+  window.electronAPI.withdrawSupportAttachment().catch(() => {});
   attachReportBusy = false;
   attachedReport = null; // a new form never inherits an earlier choice
   const attachBtn = document.getElementById('fbAttachReport');
@@ -2040,6 +2113,10 @@ function openFeedback() {
   releaseFeedbackTrap = installFocusTrap(overlay);
 }
 function closeFeedback() {
+  feedbackGen++;
+  attachGen++;
+  attachedReport = null;
+  window.electronAPI.withdrawSupportAttachment().catch(() => {});
   document.getElementById('fbOverlay').classList.remove('show');
   if (releaseFeedbackTrap) { releaseFeedbackTrap(); releaseFeedbackTrap = null; }
 }
@@ -2058,13 +2135,15 @@ document.getElementById('btnSupport').addEventListener('click', openFeedback);
 
 // ============================================================
 // Explore modal (directive 2026-08-23) — a destination CHOOSER only. The
-// renderer sends a fixed key ('fixer' | 'botify'); the main process owns
+// renderer sends a fixed catalog key; the main process owns
 // the key→URL map and the https allowlist, and the site opens in the
 // system browser — this window never navigates anywhere.
 // ============================================================
 const exploreOverlay = document.getElementById('exploreOverlay');
 const exploreStatus  = document.getElementById('exploreStatus');
 let releaseExploreTrap = null;
+// IPC may settle after a newer click or after the user closes the dialog.
+let exploreRequest = 0;
 
 // External-open indicator (16×16) and the generic fallback glyph for
 // destinations without a supplied logo (§33: simple web glyph — never a
@@ -2313,7 +2392,7 @@ function buildExplore() {
 
     // The group label is a real heading the section is labelled by, not
     // an aria-hidden decoration - a screen reader should be able to tell
-    // that GIF Directory sits under Organizations and not under Bots.
+    // which category each card belongs to.
     const labelId = 'exploreGroup-' + cat.id;
     section.setAttribute('aria-labelledby', labelId);
     const label = document.createElement('h3');
@@ -2338,23 +2417,84 @@ function buildExplore() {
 }
 buildExplore();
 
-// Explore is reached from the About dialog only. About steps aside while
-// the chooser is open and returns, with focus on the Explore control,
-// when it closes.
+// Only runFix can submit a new result. Painting, focus and restored state
+// never submit one. The compact shell paints Complete on its own frame.
+let lastExploreRepair = 0;
+let pendingExplore = null;
+function cancelExploreOffer() {
+  if (pendingExplore) pendingExplore();
+}
+
+function offerExplore(result) {
+  const id = result.verifiedRepairId;
+  if (!Number.isSafeInteger(id) || id <= lastExploreRepair) return;
+  cancelExploreOffer();
+  lastExploreRepair = id;
+  if (result.success !== true || result.partial !== false || result.cancelled ||
+      result.cancelTooLate || result.restored || !advisoryWarnings(result.warnings ?? []) ||
+      result.receipt?.zoomRelaunch !== 'confirmed') return;
+  const revision = paneRevision;
+  const ready = () => !isRunning && !detailsOpen() && !document.hidden && document.hasFocus() &&
+    document.body.dataset.compactState === 'success' && !launchBtn.hidden && !launchBtn.disabled &&
+    launchBtn.getClientRects().length > 0 &&
+    !document.querySelector('.fb-overlay.show, .fix-confirm-overlay:not([hidden]), .compact-exit-overlay:not([hidden])');
+  let frame = null;
+  let painted = false;
+  const observer = new MutationObserver(schedule);
+  function stop() {
+    observer.disconnect();
+    window.removeEventListener('focus', schedule);
+    window.removeEventListener('blur', schedule);
+    document.removeEventListener('visibilitychange', schedule);
+    if (frame !== null) cancelAnimationFrame(frame);
+    pendingExplore = null;
+  }
+  function schedule() {
+    if (pendingExplore !== stop) return;
+    if (!ready()) painted = false;
+    if (frame === null) frame = requestAnimationFrame(check);
+  }
+  function check() {
+    frame = null;
+    if (pendingExplore !== stop) return;
+    if (revision !== paneRevision || document.documentElement.dataset.fixOutcome !== 'success') return stop();
+    if (!ready()) { painted = false; return; }
+    if (!painted) {
+      painted = true;
+      frame = requestAnimationFrame(check);
+      return;
+    }
+    stop();
+    launchBtn.focus();
+    openExplore();
+  }
+  pendingExplore = stop;
+  observer.observe(document.body, { subtree: true, attributes: true,
+    attributeFilter: ['class', 'hidden', 'disabled', 'data-view', 'data-compact-state'] });
+  window.addEventListener('focus', schedule);
+  window.addEventListener('blur', schedule);
+  document.addEventListener('visibilitychange', schedule);
+  schedule();
+}
+
 let exploreOpener = null;
 function openExplore() {
+  cancelExploreOffer();
   exploreOpener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
   exploreStatus.textContent = '';
   exploreStatus.className = 'fb-status';
   hideAbout();
   exploreOverlay.classList.add('show');
+  document.getElementById('exploreBody').scrollTop = 0;
   // installFocusTrap moves focus in and restores it to the opener
   // (the Explore button) on release.
   releaseExploreTrap = installFocusTrap(exploreOverlay);
+  document.getElementById('exploreClose').focus();
 }
 // Closing Explore closes everything: About does not come back (operator
 // request 2026-09-05). Focus returns to the About control in the footer.
 function closeExplore() {
+  exploreRequest++;
   exploreOverlay.classList.remove('show');
   if (aboutOverlay) aboutOverlay.hidden = true;
   if (releaseExploreTrap) { releaseExploreTrap(); releaseExploreTrap = null; }
@@ -2366,12 +2506,15 @@ function closeExplore() {
 }
 
 async function openExploreDestination(key) {
+  const request = ++exploreRequest;
+  exploreStatus.textContent = '';
   exploreStatus.className = 'fb-status';
   let ok = false;
   try {
     const r = await window.electronAPI.openExploreDestination(key);
     ok = !!(r && r.success);
   } catch (_) { /* rejected key or IPC failure — reported below */ }
+  if (request !== exploreRequest) return;
   exploreStatus.textContent = ok ? EXPLORE_COPY.OPENED : EXPLORE_COPY.FAILED;
   exploreStatus.classList.add(ok ? 'ok' : 'err');
 }
@@ -2510,6 +2653,7 @@ document.getElementById('fbAttachReport').addEventListener('click', async () => 
   status.className = 'fb-status';
   if (attachedReport !== null) {
     attachedReport = null;
+    window.electronAPI.withdrawSupportAttachment().catch(() => {});
     btn.textContent = FEEDBACK.REPORT_INCLUDE;
     status.textContent = FEEDBACK.REPORT_NOT_INCLUDED;
     revealFeedbackStatus(status);
@@ -2523,6 +2667,7 @@ document.getElementById('fbAttachReport').addEventListener('click', async () => 
   const gen = attachGen;
   try {
     const result = await window.electronAPI.supportReport({
+      attachment: true,
       receipt: lastReceipt,
       logTail: logBuffer.join('\n'),
       stage:   lastStageLabel
@@ -2873,6 +3018,7 @@ let releaseSupportTrap = null;
 const STATUS_COLOR = { success: 'var(--success)', warning: 'var(--warning)' };
 const supportReport = createSupportReportController({
   requestReport: (input) => window.electronAPI.supportReport(input),
+  releaseReport: id => window.electronAPI.releaseSupportReport(id).catch(() => {}),
   failureText: reportBuildFailure,
   copy: SUPPORT_REPORT,
   setText: (value) => { supportTextArea.value = value; },
@@ -2881,7 +3027,9 @@ const supportReport = createSupportReportController({
     supportCopyStat.textContent = message;
     supportCopyStat.style.color = STATUS_COLOR[tone] || '';
   },
-  writeClipboard: (value) => navigator.clipboard.writeText(value),
+  writeClipboard: async (_value, id) => {
+    if (await window.electronAPI.copySupportReport(id) !== true) throw new Error('Copy unavailable');
+  },
   selectText: () => { supportTextArea.focus(); supportTextArea.select(); }
 });
 

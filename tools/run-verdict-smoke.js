@@ -142,6 +142,32 @@ console.log('run-verdict-smoke: ProfSvc refresh marker (P1-B)');
   check(rv.profsvcRefreshResult('PROFSVC_REFRESH=MAYBE') === '', 'unknown marker value never reads as OK');
 }
 
+{
+  const receipt = { camera: 'OK', microphone: 'OK', zoomRelaunch: 'confirmed' };
+  const steps = 'close-sessions data-clear profile-service-health create-account launch-zoom profile-setup zoom-config consent relaunch'
+    .split(' ').map(id => ({ id, outcome: 'ok' }));
+  const proof = { code: 0, stdout: 'VERIFY_ZOOM_USER1=YES\r\n' };
+  const eligible = (probe, evidence = receipt, records = steps, warnings = []) =>
+    rv.verifiedForExplore({ ...proof, ...probe }, evidence, records, warnings);
+  for (const code of ['dpapi_seal_failed', 'firstrun_missing', 'frameserver_disabled']) {
+    check(eligible({}, receipt, steps, [{ code }]), code + ' keeps a verified repair eligible');
+  }
+  for (const code of ['stale_credential_cleanup_failed', 'relaunch_failed', 'unknown']) {
+    check(!eligible({}, receipt, steps, [{ code }]), code + ' cannot bypass verification');
+  }
+  for (const failed of [{ code: 1 }, { timedOut: true }, { errorCode: 'EPIPE' }, { stdout: '' },
+    { stdout: proof.stdout + 'VERIFY_ZOOM_USER1=NO' }, { stdout: 'VERIFY_ZOOM_USER1=MAYBE' }]) {
+    check(rv.verifiedZoomResult({ ...proof, ...failed }) === null && !eligible(failed), 'invalid verification cannot confirm Zoom');
+  }
+  check(rv.verifiedZoomResult({ code: 0, stdout: 'VERIFY_ZOOM_USER1=NO' }) === false, 'confirmed absence remains distinct');
+  check(eligible({ code: 0 }), 'complete clean repair is eligible');
+  check(!eligible({ code: 0, timedOut: true }) && !eligible({ code: 1 }), 'partial probe output cannot qualify');
+  check(!eligible({ code: 0 }, { ...receipt, zoomRelaunch: 'unverified' }), 'require actual Zoom confirmation');
+  check(!eligible({ code: 0 }, receipt, steps.slice(1)), 'missing step fails closed');
+  steps[1].outcome = 'warn';
+  check(!eligible({ code: 0 }), 'unconfirmed cleanup cannot qualify');
+}
+
 if (failures) {
   console.error(`run-verdict-smoke: ${failures} FAILURE(S)`);
   process.exit(1);

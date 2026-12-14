@@ -29,6 +29,9 @@ const IPC_INVOKE_CHANNELS = Object.freeze([
   'preflight',
   'preflight-scan',
   'support-report',
+  'copy-support-report',
+  'release-support-report',
+  'withdraw-support-attachment',
   'zoom-open-download',
   'zoom-choose-installer',
   'zoom-run-installer',
@@ -108,15 +111,15 @@ const ZOOM_HOSTS = new Set(['zoom.us', 'www.zoom.us']);
 const EXPLORE_DESTINATIONS = Object.freeze({
   fixer: 'https://botify-network.com/apps/1132-fixer',
   botify: 'https://botify-network.com/',
+  primeHosting: 'https://primehosting.dev/',
   gifDirectory: 'https://gif.directory/',
-  kickbot: 'https://botify-network.com/apps/botifykickbot',
-  modbot: 'https://botify-network.com/apps/botify-guard',
+  guard: 'https://botify-network.com/apps/botify-guard',
+  pnpDirectory: 'https://botify-network.com/apps/pnp-directory',
+  pnpLive: 'https://botify-network.com/apps/pnp-directory-live',
   emojiGenerator: 'https://botify-network.com/apps/emoji-generator-bot',
   makeItGif: 'https://botify-network.com/apps/makeitgif',
-  // Prime Hosting (Explore addendum 2026-08-25). Exact origin, no
-  // subdomains: the map is a fixed key->URL table, so an entry here can
-  // never widen into a wildcard the way a host allowlist can.
-  primeHosting: 'https://primehosting.dev/',
+  waveportSync: 'https://botify-network.com/waveport#sync',
+  waveportPlayer: 'https://botify-network.com/waveport#player',
 });
 
 // key -> approved https URL, or null for anything not in the fixed map.
@@ -128,7 +131,9 @@ function exploreDestinationUrl(key) {
 
 const IPC_SCHEMAS = Object.freeze({
   'user-activity': { args: ['activity-kind'] },
-  'submit-feedback': { args: ['feedback-type', 'feedback-text', 'screenshot?', 'feedback-rating?'] },
+  'submit-feedback': { args: ['feedback-type', 'feedback-text', 'screenshot?', 'feedback-rating?', 'diagnostics?'] },
+  'copy-support-report': { args: ['report-id'] },
+  'release-support-report': { args: ['report-id'] },
   'support-report': { args: ['support-context?'] },
   'open-explore-destination': { args: ['explore-destination'] },
   'update-preference-set': { args: ['boolean'] },
@@ -349,6 +354,14 @@ function coerceArg(kind, value) {
       if (typeof value !== 'string') return { ok: false, reason: 'text not a string' };
       if (Buffer.byteLength(value, 'utf8') > FEEDBACK_TEXT_MAX) return { ok: false, reason: 'text too long' };
       return { ok: true, value };
+    case 'diagnostics?':
+      if (value == null) return { ok: true, value: undefined };
+      if (!isPlainObject(value) || value.consent !== true ||
+          typeof value.markdown !== 'string' || !value.markdown.trim() ||
+          Buffer.byteLength(value.markdown, 'utf8') > require('./support-client').DIAGNOSTICS_MAX_BYTES) {
+        return { ok: false, reason: 'invalid report or missing consent' };
+      }
+      return { ok: true, value: { markdown: value.markdown, consent: true } };
     case 'feedback-rating?':
       if (value === undefined || value === null) return { ok: true, value: undefined };
       if (!Number.isInteger(value) || value < 1 || value > 5) return { ok: false, reason: 'rating not allowed' };
@@ -363,6 +376,9 @@ function coerceArg(kind, value) {
       if (len > SCREENSHOT_MAX_BYTES) return { ok: false, reason: 'bytes too large' };
       return { ok: true, value: { bytes: value.bytes, mediaType } };
     }
+    case 'report-id':
+      return typeof value === 'string' && /^[0-9a-f]{32}$/.test(value)
+        ? { ok: true, value } : { ok: false, reason: 'invalid report id' };
     case 'support-context?': {
       if (value === undefined || value === null) {
         return { ok: true, value: { receipt: null, logTail: '', stage: '' } };
@@ -398,7 +414,7 @@ function coerceArg(kind, value) {
         }
         receipt = clean;
       }
-      return { ok: true, value: { receipt, logTail, stage } };
+      return { ok: true, value: { receipt, logTail, stage, attachment: value.attachment === true } };
     }
     default:
       return { ok: false, reason: 'unknown schema kind' };
@@ -428,10 +444,49 @@ function validateInvoke(channel, args) {
     out.push(coerced.value);
   }
   if (channel === 'submit-feedback') {
+    if (incoming.length > schema.args.length || (out[0] !== 'Bug Report' && (out[2] || out[4]))) {
+      return { ok: false, reason: 'unexpected feedback attachment or argument' };
+    }
     if (out[0] === 'User Rating' && out[3] === undefined) return { ok: false, reason: 'rating required' };
     if (out[0] !== 'User Rating' && out[3] !== undefined) return { ok: false, reason: 'rating type not allowed' };
   }
   return { ok: true, args: out };
+}
+
+// A renderer receives an opaque handle for the latest sanitized report.
+// No clipboard content or write-any-text primitive crosses the bridge.
+const latestReports = new WeakMap();
+const attachments = new WeakMap();
+async function issueReport(sender, build, attachment = false) {
+  const reports = attachment ? attachments : latestReports;
+  const record = {};
+  reports.set(sender, record);
+  const result = await build();
+  if (reports.get(sender) !== record || result?.success !== true ||
+      typeof result.markdown !== 'string' || !result.markdown || result.markdown.includes('\0')) {
+    return { success: false };
+  }
+  record.text = result.markdown;
+  if (attachment) return result;
+  record.id = require('node:crypto').randomBytes(16).toString('hex');
+  return { ...result, copyId: record.id };
+}
+
+function releaseReport(sender, id) {
+  const record = latestReports.get(sender);
+  return !!record?.id && record.id === id && latestReports.delete(sender);
+}
+
+function copyReport(sender, id, clipboard) {
+  const record = latestReports.get(sender);
+  if (!record?.id || record.id !== id) return false;
+  try {
+    clipboard.writeText(record.text);
+    // Windows text clipboard may canonicalize LF to CRLF.
+    return clipboard.readText().replace(/\r\n/g, '\n') === record.text.replace(/\r\n/g, '\n');
+  } catch {
+    return false;
+  }
 }
 
 function installIpcAllowlist(ipcMain) {
@@ -459,6 +514,23 @@ function installIpcAllowlist(ipcMain) {
       if (channel === 'quit-app' && cancelBroker.isRunningFor(event)) {
         return cancelBroker.requestCancel(event);
       }
+      if (channel === 'support-report') {
+        return issueReport(event.sender, () => listener(event, ...checked.args), checked.args[0].attachment);
+      }
+      if (channel === 'submit-feedback' && checked.args[4]) {
+        const chosen = attachments.get(event.sender);
+        if (chosen?.text !== checked.args[4].markdown || chosen.sending) {
+          throw new Error('IPC invoke rejected: report unavailable');
+        }
+        chosen.sending = true;
+        try {
+          const result = await listener(event, ...checked.args);
+          if (result?.success === true && attachments.get(event.sender) === chosen) attachments.delete(event.sender);
+          return result;
+        } finally {
+          chosen.sending = false;
+        }
+      }
       if (channel === 'run-fix') {
         return cancelBroker.run(event, (wrappedEvent) => listener(wrappedEvent, ...checked.args));
       }
@@ -470,6 +542,8 @@ function installIpcAllowlist(ipcMain) {
 }
 
 module.exports = {
+  issueReport, copyReport, releaseReport,
+  withdrawAttachment: sender => attachments.delete(sender),
   IPC_INVOKE_CHANNELS,
   IPC_SEND_CHANNELS,
   ACTIVITY_KINDS,

@@ -58,7 +58,7 @@ process.once('beforeExit', () => {
   const runCapture = async (script, options) => {
     calls++;
     check(script === OPERATOR_IDENTITY_PROBE, 'the adapter runs the exact read-only production probe');
-    check(options.timeoutMs === 20000, 'identity lookup has a finite native deadline');
+    check(options.timeoutMs === 60000, 'identity lookup has a finite native deadline');
     return healthy;
   };
   check((await checkOperatorIdentity(runCapture, { helperSid: otherSid })).ok && calls === 1,

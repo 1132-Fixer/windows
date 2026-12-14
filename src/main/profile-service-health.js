@@ -16,7 +16,8 @@ Write-Output 'PROFILE_SERVICES=RUNNING'
 async function checkProfileServiceHealth(runCapture) {
   let result;
   try {
-    result = await runCapture(PROFILE_SERVICE_PROBE, { timeoutMs: 20000 });
+    // A cold powershell.exe needed 25 s for this probe on a slow Windows 11 PC.
+    result = await runCapture(PROFILE_SERVICE_PROBE, { timeoutMs: 60000 });
   } catch (_) {
     return { ok: false, code: 'profile_service_probe_failed' };
   }

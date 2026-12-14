@@ -407,16 +407,16 @@ function classify(script) {
     check(!!account && account.startMs >= 100 && account.elapsedMs >= account.startMs && account.timedOut === false && account.reason === null, 'the delayed start is measured from spawn to the first line');
     check(!!tools && Number.isFinite(tools.startMs) && tools.startMs < account.startMs, 'the other step has its own, shorter start time');
     check(r.cards.camPolicy.status === 'ready' && !r.scanIssues.length, 'the marker line never reaches the parsed result');
-    const report = await m.handlers.get('support-report')({}, {});
-    check(/### Startup check timings/.test(report.markdown) && /account-and-policy: PowerShell start \d+ ms; step \d+ ms; limit 20000 ms; timeout false; reason none/.test(report.markdown), 'the support report carries the start time and step durations');
+    const report = await m.handlers.get('support-report')({ sender: {} }, {});
+    check(/### Startup check timings/.test(report.markdown) && /account-and-policy: PowerShell start \d+ ms; step \d+ ms; limit 40000 ms; timeout false; reason none/.test(report.markdown), 'the support report carries the start time and step durations');
     check(/Windows tool check timing: windows-checks: PowerShell start/.test(report.markdown), 'the support report carries the Windows tool check timing');
   }
   for (const held of [
     { name: 'never reaches the script', plan: { held: true } },
-    { name: 'starts after 15 of 20 seconds, then cannot finish', plan: { startDelayMs: 15000, hang: true } }
+    { name: 'starts after 25 of 40 seconds, then cannot finish', plan: { startDelayMs: 25000, hang: true } }
   ]) {
     // Real handler with the spawn held, on a mocked clock: the step's own
-    // 20 s limit fires and the issue says PowerShell was slow to start.
+    // 40 s limit fires and the issue says PowerShell was slow to start.
     const m = loadMain({
       answer(script) {
         const kind = classify(script);
@@ -429,7 +429,7 @@ function classify(script) {
     let r;
     try {
       const pending = m.scan();
-      for (let i = 0; i < 25; i++) { await tick(); await tick(); mock.timers.tick(1000); }
+      for (let i = 0; i < 45; i++) { await tick(); await tick(); mock.timers.tick(1000); }
       for (let i = 0; i < 10; i++) await tick();
       r = await Promise.race([pending, new Promise((resolve) => setImmediate(() => setImmediate(() => resolve(null))))]);
     } finally {
@@ -440,7 +440,7 @@ function classify(script) {
       const issue = r.scanIssues.find((i) => i.operation === 'account-and-policy');
       check(!!issue && issue.kind === 'timeout' && issue.code === 'probe_timeout' && issue.reason === 'slow-start', `held start (${held.name}): the issue carries the reason slow-start`);
       const timing = r.scanTimings.find((t) => t.operation === 'account-and-policy');
-      check(!!timing && timing.timedOut === true && timing.reason === 'slow-start' && (held.plan.held ? timing.startMs === null : timing.startMs >= 15000), `held start (${held.name}): the measured start time is recorded`);
+      check(!!timing && timing.timedOut === true && timing.reason === 'slow-start' && (held.plan.held ? timing.startMs === null : timing.startMs >= 25000), `held start (${held.name}): the measured start time is recorded`);
       check(/PowerShell was slow to start/.test(r.cards.camPolicy.message) && r.cards.camPolicy.status !== 'ready', `held start (${held.name}): the affected checks say why`);
       check(r.cards.zoom && r.cards.zoom.status !== 'unknown', `held start (${held.name}): the step that ran keeps its results`);
       check(/slow to start/.test(messages.startupFailureLogLine(issue)), `held start (${held.name}): the window's log line gives the reason`);
@@ -460,7 +460,7 @@ function classify(script) {
     let r;
     try {
       const pending = m.scan();
-      for (let i = 0; i < 25; i++) { await tick(); await tick(); mock.timers.tick(1000); }
+      for (let i = 0; i < 45; i++) { await tick(); await tick(); mock.timers.tick(1000); }
       for (let i = 0; i < 10; i++) await tick();
       r = await Promise.race([pending, new Promise((resolve) => setImmediate(() => setImmediate(() => resolve(null))))]);
     } finally {
@@ -495,6 +495,16 @@ function classify(script) {
     check(/withDeadline\(window\.electronAPI\.preflightScan\(\), SCAN_DEADLINE_MS, 'scan'\)/.test(renderer), 'the scan has a deadline, so "Checking" cannot stay forever');
     check(/withDeadline\(window\.electronAPI\.startupStatus\(\), STARTUP_DEADLINE_MS, 'startup-status'\)/.test(renderer), 'the administrator check keeps its 8 s deadline, now with a named operation');
     check(/const STARTUP_DEADLINE_MS = 8000;/.test(renderer), 'the 8 s deadline is unchanged (not raised to hide a failure)');
+    // 6.5.0 native acceptance: parallel PowerShell starts took up to 18.4 s on
+    // a 3 GB Windows 11 Home PC, and ending a timed-out worker tree up to 26 s.
+    const deadline = Number((/const SCAN_DEADLINE_MS = (\d+);/.exec(renderer) || [])[1]);
+    const steps = require('../src/main/startup-scan').STEP_LIMITS_MS;
+    check(steps.WINDOWS_CHECKS >= 40000 && steps.ACCOUNT_PROBE >= 40000, 'each scan step allows a slow PowerShell start (at least 40 s)');
+    // Serial chain in preflightCheck: elevation 5 s, operator identity 60 s,
+    // Zoom registry lookup (tool-check limit), each plus a 10 s tree kill.
+    const chain = 5000 + 60000 + steps.WINDOWS_CHECKS + 3 * 10000;
+    check(deadline >= chain, 'the window deadline exceeds the longest serial chain of scan workers plus worker shutdown time');
+    check(/const probe = await runPSCapture\(`[\s\S]*?Uninstall[\s\S]*?`, \{ timeoutMs: startupScan\.STEP_LIMITS_MS\.WINDOWS_CHECKS \}\);/.test(main), 'the Zoom registry lookup uses the scan step limit, not a shorter one');
     check(/if \(generation !== scanGeneration\) return;/.test(renderer), 'a stale scan answer is dropped instead of repainting');
     check(/if \(startupSequenceInFlight\) return;/.test(renderer), 'a second "Try again" does not start a parallel startup sequence');
     check(/createSingleFlight\(/.test(main) && /ipcMain\.handle\('preflight-scan', \(\) => runPreflightScan\(\)\)/.test(main), 'main serves the scan through the single-flight wrapper');

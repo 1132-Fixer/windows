@@ -71,9 +71,12 @@ function New-LocalUser {
   return $created
 }
 function Add-LocalGroupMember {
-  [CmdletBinding()]param([Security.Principal.SecurityIdentifier]$SID, [Security.Principal.SecurityIdentifier[]]$Member)
+  # The inbox cmdlet takes LocalPrincipal[] for -Member and cannot convert a
+  # bare SecurityIdentifier, so the fixture refuses one too.
+  [CmdletBinding()]param([Security.Principal.SecurityIdentifier]$SID, [object[]]$Member)
   [Console]::Out.WriteLine('FIXTURE_CALL=Add-LocalGroupMember')
-  if ($SID.Value -cne 'S-1-5-32-545' -or $Member.Count -ne 1 -or $Member[0].Value -cne $script:sid) { throw 'fixture group identity differs' }
+  if ($Member.Count -ne 1 -or $Member[0] -is [Security.Principal.SecurityIdentifier]) { throw 'Cannot bind parameter Member' }
+  if ($SID.Value -cne 'S-1-5-32-545' -or $Member[0].SID.Value -cne $script:sid) { throw 'fixture group identity differs' }
   if ($script:mode -eq 'add-error') { throw 'fixture membership failed' }
   $script:added = $true
 }
@@ -102,6 +105,17 @@ Export-ModuleMember -Function $exports
 
 async function main() {
   const password = generateHelperPassword();
+  // Real-Windows regressions that fake cmdlets cannot show: an inherited
+  // PowerShell 7 module path, and progress records on a redirected stderr.
+  const inbox = "$env:PSModulePath = Join-Path $PSHOME 'Modules'";
+  if (!require('../src/main/windows-tools').prepareScript('').includes(inbox) ||
+      !require('../helper-credential').launcherScriptContent('user1', 'C:\\z\\Zoom.exe', 'C:\\z').includes(inbox)) {
+    throw new Error('repair scripts must load inbox modules only');
+  }
+  if (!require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'main', 'helper-settings.js'), 'utf8')
+    .includes("$global:ProgressPreference = 'SilentlyContinue'")) {
+    throw new Error('helper settings script must silence progress output');
+  }
   const script = profileSafety.accountCreateScript('user1', password);
   check(!/net\.exe|Start-Process|Process\]::Start/.test(script), 'production account-create script has no native descendant or plaintext-password fallback');
   check(script.includes("(Join-Path $PSHOME 'Modules\\Microsoft.PowerShell.LocalAccounts')"),

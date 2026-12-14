@@ -210,10 +210,11 @@ const EXPECTED_SUPPORT_ENDPOINT = expectedEndpointUrl ? expectedEndpointUrl.href
 const EXPECTED_CONFIG_REVISION = normalizeSha256(argOf('--expected-config-revision', ''));
 const OPERATOR_ATTESTATION = loadOperatorAttestation(argOf('--operator-attestation', ''));
 
-// Startup contract (renderer STARTUP_DEADLINE_MS is 8 s; main's whoami probe
-// is bounded at 2.5 s). The packaged app must leave Checking well inside this.
+// Startup contract: the renderer gives the scan SCAN_DEADLINE_MS (150 s) and then
+// must leave Checking by itself. The margin covers a slow window; a freeze still
+// fails.
 const WINDOW_DEADLINE_MS = 30000;
-const CHECKING_DEADLINE_MS = 15000;
+const CHECKING_DEADLINE_MS = 160000;
 const DISCLOSURE = 'Independent project. Not affiliated with Zoom.';
 const TERMINAL_STATES = ['success', 'error', 'notice', 'cancelled', 'blocked', 'ready'];
 
@@ -470,7 +471,8 @@ async function runtimeAuthority(app, tag, fakeRoot) {
           const nativeArgs = ['-NoProfile', '-NonInteractive', '-Command', tools.PS_STDIN_ARGS.at(-1)];
           const result = process.getBuiltinModule('child_process').spawnSync(powershell, nativeArgs, {
             input: Buffer.from(tools.prepareScript(applyForgedEnvironment + nativeCommand), 'utf8'),
-            env: powershellEnv, windowsHide: true, timeout: 15000, encoding: 'utf8'
+            // 40 s, like the app's own scan steps: a slow PowerShell start is not a trust failure.
+            env: powershellEnv, windowsHide: true, timeout: 40000, encoding: 'utf8'
           });
           let command;
           try { command = JSON.parse((result.stdout || '').trim()); } catch (_) {}
@@ -857,9 +859,10 @@ async function runSecondInstance(page) {
   const t0 = Date.now();
   const exit = await observeSecondInstance(EXE);
   if (!exit.terminationProved) {
-    failed('single-instance.second-launch-exits', 'second instance still running after 15 s');
-    console.error('packaged-acceptance: second-instance custody is unresolved; blocking further launches and completion');
-    await new Promise(() => {});
+    failed('single-instance.second-launch-exits', 'second instance still running after 15 s; it may still be running in this disposable guest');
+    // No further launch may overlap the unresolved instance; end with a report.
+    console.error('packaged-acceptance: second-instance custody is unresolved; no further launches; the run ends as failed');
+    finish(); return;
   } else if (exit.launchFailed) {
     failed('single-instance.second-launch-exits', 'second instance could not be launched safely');
   } else {
@@ -900,7 +903,7 @@ async function runFixJourney(page) {
   });
   (confirmFacts.role === 'dialog' && confirmFacts.labelledBy ? passed : failed)('fix.confirm-dialog-semantics', `role=${confirmFacts.role} labelledby=${confirmFacts.labelledBy}`, { screenshot: confirmShot });
   (confirmFacts.inside ? passed : failed)('fix.confirm-fits-window', confirmFacts.inside ? 'dialog inside the window' : 'dialog extends outside the window');
-  (/personal files will not be changed/.test(confirmFacts.body || '') ? passed : failed)('fix.confirm-copy', (confirmFacts.body || '').slice(0, 120));
+  (/delete its verified old profile, including files saved there/.test(confirmFacts.body || '') ? passed : failed)('fix.confirm-copy', (confirmFacts.body || '').slice(0, 120));
   // Escape = Go back; focus must return to Fix now.
   await page.keyboard.press('Escape');
   await sleep(200);
@@ -1018,6 +1021,7 @@ async function prepareTestCopy() {
 // A close failure retains the adapter object and the caller blocks before any
 // later launch or process exit.
 const unresolvedRawLaunchCustody = new Set();
+const RAW_CLOSE_DEADLINE_MS = 90000;
 async function rawLaunchProbe(exe, launcher = electron, delay = sleep) {
   let app = null;
   let child = null;
@@ -1045,11 +1049,23 @@ async function rawLaunchProbe(exe, launcher = electron, delay = sleep) {
     child.on('exit', code => { exitObserved = true; exitCode = code; });
     await delay(12000);
     const reachedDeadline = !exitObserved;
+    // close() has no deadline of its own: an app that refuses to quit would
+    // otherwise hold the driver forever with no report (seen on a slow guest).
+    let closeDeadlineReached = false;
     try {
-      if (!appClosed) await app.close();
+      if (!appClosed) {
+        await Promise.race([
+          app.close(),
+          delay(RAW_CLOSE_DEADLINE_MS).then(() => {
+            if (appClosed) return;
+            closeDeadlineReached = true;
+            throw new Error('managed-close-deadline');
+          })
+        ]);
+      }
     } catch (_) {
-      return { why: 'managed-close-failed', timedOut: reachedDeadline,
-        terminationProved: false, out: out.slice(-4000) };
+      return { why: closeDeadlineReached ? 'managed-close-deadline' : 'managed-close-failed',
+        timedOut: reachedDeadline, terminationProved: false, out: out.slice(-4000) };
     }
     unresolvedRawLaunchCustody.delete(app);
     return {
@@ -1171,8 +1187,11 @@ function rawLaunchSucceeded(receipt, fatalOutput) {
   const rawOk = rawLaunchSucceeded(raw, rawFatal);
   (rawOk ? passed : failed)('raw-launch', `${raw.why}; terminationProved=${raw.terminationProved}; ${rawFatal ? 'renderer/GPU launch failure in stderr' : 'no fatal child-launch error in 12 s'}`, { stderrTail: raw.out.split(/\r?\n/).filter(Boolean).slice(-12) });
   if (!raw.terminationProved) {
-    console.error('packaged-acceptance: managed launch custody is unresolved; blocking further launches and completion');
-    await new Promise(() => {});
+    // No further launch may overlap the unresolved app. The run ends here as a
+    // failure with a written report instead of waiting forever.
+    console.error('packaged-acceptance: managed launch custody is unresolved; no further launches; the run ends as failed');
+    failed('raw-launch-custody', `the raw-launch app did not prove it closed (${raw.why}); no further launch was started; the app may still be running in this disposable guest`);
+    finish(); return;
   }
 
   const main = await runLanding(1, 'scale100');

@@ -26,7 +26,7 @@ const shortcutOwnership = require('./src/main/shortcut-ownership');
 const { checkOperatorIdentity } = require('./src/main/operator-identity');
 const { buildHelperSettingsScript } = require('./src/main/helper-settings');
 const { buildHelperSettingsLaunchScript } = require('./src/main/helper-settings-launch');
-const { computeRunVerdict, deletionOutcome, consentOutcome } = require('./run-verdict');
+const { computeRunVerdict, deletionOutcome, consentOutcome, verifiedForExplore, verifiedZoomResult } = require('./run-verdict');
 const { checkProfileServiceHealth } = require('./src/main/profile-service-health');
 const { PROFILE_UNLOADED_GUARD, checkHelperProfileIdle } = require('./src/main/helper-profile-idle');
 
@@ -578,7 +578,7 @@ async function resolveZoomInstall() {
         }
       }
     }
-  `, { timeoutMs: 10000 });
+  `, { timeoutMs: startupScan.STEP_LIMITS_MS.WINDOWS_CHECKS });
   if (!probe.timedOut && probe.code === 0) {
     for (const dir of zoomDetect.deriveCandidateDirs(probe.stdout)) {
       for (const exe of [path.join(dir, 'bin', 'Zoom.exe'), path.join(dir, 'Zoom.exe')]) {
@@ -1142,7 +1142,8 @@ function terminateChildTree(child) {
     taskkillError: null,
     taskkillSignal: null,
     taskkillAttempts: [],
-    parentIdentifiable: false
+    parentIdentifiable: false,
+    snapshotProof: null
   };
   const custody = child && childTreeCustody.get(child);
   const parentIsIdentifiable = !!(custody && Number.isInteger(custody.pid) && custody.pid > 0 &&
@@ -1167,11 +1168,14 @@ function terminateChildTree(child) {
   // tree-kill attempt. No later path may target that PID again.
   custody.treeKillAttempted = true;
   const evidence = { attempt: 1, status: null, error: null, signal: null };
+  let killOutput = '';
   try {
     const killed = spawnWindowsToolSync('taskkill.exe', ['/PID', String(custody.pid), '/T', '/F'], {
       windowsHide: true,
-      timeout: 10000
+      timeout: 10000,
+      encoding: 'latin1'
     });
+    killOutput = `${(killed && killed.stdout) || ''}\n${(killed && killed.stderr) || ''}`;
     evidence.status = Number.isInteger(killed && killed.status) ? killed.status : null;
     evidence.error = killed && killed.error
       ? String(killed.error.code || killed.error.name || 'process-error')
@@ -1185,7 +1189,61 @@ function terminateChildTree(child) {
   result.taskkillError = evidence.error;
   result.taskkillSignal = evidence.signal;
   result.treeTerminated = evidence.status === 0 && !evidence.error && !evidence.signal;
+  if (!result.treeTerminated && Number.isInteger(evidence.status) && !evidence.error && !evidence.signal) {
+    // taskkill /T exits non-zero when a tree member ends on its own while the
+    // tree is being killed (a short-lived probe such as reg.exe), even though
+    // every member it named is gone. Measured: 255 in 5 of 60 kills of a
+    // probing PowerShell tree (windows PR #323). Prove the outcome with one
+    // read-only snapshot instead: never a second kill, never a retry of the PID.
+    // The proof reaches the same standard as a status-0 taskkill: every
+    // process taskkill enumerated is gone. Like status 0, it cannot see a
+    // process started after taskkill enumerated the tree.
+    const proof = proveTreeAbsent(custody.pid, killOutput);
+    result.snapshotProof = proof.reason;
+    result.treeTerminated = proof.proved;
+  }
   return result;
+}
+
+// Proof for a non-zero taskkill: the output must name the root PID, and one
+// complete process snapshot taken afterwards must contain none of the PIDs
+// the output names (this process excepted). A live PID, a reused PID, a
+// partial or failed snapshot all leave termination unproved. Worst case on the
+// quit path: taskkill 10 s plus this snapshot 5 s of main-thread block per child.
+function proveTreeAbsent(rootPid, killOutput) {
+  const numbersIn = text => (String(text).match(/\d+/g) || []).map(Number);
+  const listed = [...new Set(numbersIn(killOutput))]
+    .filter(pid => Number.isSafeInteger(pid) && pid > 4 && pid !== process.pid);
+  // taskkill enumerated the tree only if one line names the root together with
+  // this process as its parent ("PID root (child process of PID self)"), in
+  // any language. "The process root not found" names the root alone: the root
+  // was already gone, its descendants were never listed, so that is no proof.
+  const rootEnumerated = String(killOutput).split(/\r?\n/).some(line => {
+    const numbers = numbersIn(line);
+    return numbers.includes(rootPid) && numbers.includes(process.pid);
+  });
+  if (!rootEnumerated) return { proved: false, reason: 'root-not-enumerated' };
+  let snapshot;
+  try {
+    snapshot = spawnWindowsToolSync('tasklist.exe', ['/FO', 'CSV', '/NH'], {
+      windowsHide: true,
+      timeout: 5000,
+      encoding: 'latin1'
+    });
+  } catch (_) {
+    return { proved: false, reason: 'snapshot-unavailable' };
+  }
+  if (!snapshot || snapshot.error || snapshot.signal || snapshot.status !== 0) {
+    return { proved: false, reason: 'snapshot-unavailable' };
+  }
+  const live = new Set();
+  for (const line of String(snapshot.stdout || '').split(/\r?\n/)) {
+    const match = /^"[^"]*","(\d+)"/.exec(line);
+    if (match) live.add(Number(match[1]));
+  }
+  if (!live.has(process.pid)) return { proved: false, reason: 'snapshot-incomplete' };
+  if (listed.some(pid => live.has(pid))) return { proved: false, reason: 'tree-member-running' };
+  return { proved: true, reason: 'snapshot-absent' };
 }
 
 function terminationEvidence(result) {
@@ -1196,7 +1254,8 @@ function terminationEvidence(result) {
     ` taskkillStatus=${result.taskkillStatus === null ? 'none' : result.taskkillStatus}` +
     ` taskkillError=${result.taskkillError || 'none'}` +
     ` taskkillSignal=${result.taskkillSignal || 'none'}` +
-    ` parentIdentifiable=${result.parentIdentifiable}`;
+    ` parentIdentifiable=${result.parentIdentifiable}` +
+    ` snapshotProof=${result.snapshotProof || 'none'}`;
 }
 
 function killActiveChildren() {
@@ -2365,6 +2424,9 @@ public static class FixerProfileIdentityV1 {
   private const int FILE_ID_INFO_CLASS = 18;
   private const int FILE_RENAME_INFO_CLASS = 3;
   private const int FILE_DISPOSITION_INFO_CLASS = 4;
+  private const int FILE_DISPOSITION_INFO_EX_CLASS = 21;
+  private const uint FILE_WRITE_ATTRIBUTES = 0x00000100;
+  private const int STATUS_ACCESS_DENIED = unchecked((int)0xC0000022);
   private const int FILE_FULL_DIRECTORY_INFO_CLASS = 14;
   private const int FILE_FULL_DIRECTORY_RESTART_INFO_CLASS = 15;
 
@@ -2664,7 +2726,9 @@ public static class FixerProfileIdentityV1 {
 
     public void Delete() {
       Verify();
-      MarkDeleteByHandle(handle); // A nonempty directory or readonly file fails closed.
+      // A nonempty directory or readonly file fails closed. Every Windows profile
+      // has ReadOnly shell folders, so the attribute is ignored for directories.
+      MarkDeleteByHandle(handle, IsDirectory);
       handle.Dispose();
       handle = null;
       int status;
@@ -2681,10 +2745,25 @@ public static class FixerProfileIdentityV1 {
 
   private static EntryLease AcquireEntry(SafeFileHandle parent, string parentPath, string name) {
     int status;
-    SafeFileHandle child = OpenRelative(parent, name,
-      DELETE_ACCESS | FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | SYNCHRONIZE_ACCESS, FILE_SHARE_READ, out status);
+    // No FILE_WRITE_ATTRIBUTES: Windows 11 profile folders such as
+    // AppData\Local\Microsoft\Windows\SFAP grant Administrators only DELETE,
+    // so asking for it denies the open and the old profile cannot be removed.
+    // Delete-by-handle needs DELETE only; a readonly file still fails closed.
+    uint access = DELETE_ACCESS | FILE_READ_ATTRIBUTES | SYNCHRONIZE_ACCESS;
+    SafeFileHandle child = OpenRelative(parent, name, access | FILE_LIST_DIRECTORY, FILE_SHARE_READ, out status);
+    // Legacy profile junctions ("Application Data") deny Everyone list access.
+    // Only a reparse entry may be held without it; it is never enumerated.
+    bool withoutList = status == STATUS_ACCESS_DENIED;
+    if (withoutList) {
+      if (child != null) child.Dispose();
+      child = OpenRelative(parent, name, access, FILE_SHARE_READ, out status);
+    }
     if (status < 0) { if (child != null) child.Dispose(); ThrowNativeStatus(status); }
-    try { return new EntryLease(child, parent, name, parentPath); }
+    try {
+      var lease = new EntryLease(child, parent, name, parentPath);
+      if (withoutList && !lease.IsReparsePoint) ThrowNativeStatus(STATUS_ACCESS_DENIED);
+      return lease;
+    }
     catch { child.Dispose(); throw; }
   }
 
@@ -2719,11 +2798,13 @@ public static class FixerProfileIdentityV1 {
     }
   }
 
-  private static void MarkDeleteByHandle(SafeFileHandle handle) {
-    IntPtr buffer = Marshal.AllocHGlobal(1);
+  private static void MarkDeleteByHandle(SafeFileHandle handle, bool ignoreReadOnly) {
+    IntPtr buffer = Marshal.AllocHGlobal(4);
     try {
-      Marshal.WriteByte(buffer, 0, 1);
-      if (!SetFileInformationByHandle(handle, FILE_DISPOSITION_INFO_CLASS, buffer, 1)) {
+      // FILE_DISPOSITION_DELETE (0x1) | FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE (0x10).
+      Marshal.WriteInt32(buffer, 0, ignoreReadOnly ? 0x11 : 1);
+      if (!SetFileInformationByHandle(handle, ignoreReadOnly ? FILE_DISPOSITION_INFO_EX_CLASS : FILE_DISPOSITION_INFO_CLASS,
+          buffer, ignoreReadOnly ? 4u : 1u)) {
         throw new Win32Exception(Marshal.GetLastWin32Error());
       }
     } finally {
@@ -2786,7 +2867,7 @@ public static class FixerProfileIdentityV1 {
       RequireQuarantinedState(handle, expectedIdentity, originalPath, plannedQuarantinePath);
       if (ReadChildNames(handle, 1).Length != 0) throw new IOException("quarantined profile directory is not empty");
       RequireQuarantinedState(handle, expectedIdentity, originalPath, plannedQuarantinePath);
-      MarkDeleteByHandle(handle);
+      MarkDeleteByHandle(handle, true);
       handle.Dispose();
       handle = null;
       if (!String.IsNullOrEmpty(Inspect(quarantinePath)) ||
@@ -3443,6 +3524,7 @@ ipcMain.handle('preflight', async () => {
 // ============================================================
 // IPC: run-fix - the destructive flow
 // ============================================================
+let verifiedRepairSequence = 0;
 ipcMain.handle('run-fix', async (event) => {
   if (fixInProgress || helperSettingsCustodyUnverified || activeChildren.size > 0 || shutdown.isShuttingDown() ||
       (updaterCtl && [updaterMod.STATES.INSTALLING, updaterMod.STATES.RESTARTING].includes(updaterCtl.getState()))) {
@@ -3775,7 +3857,9 @@ async function runFixFlow(event) {
         $expectedSid = '${preDeleteSid}'
         Assert-FixerProfileUnloaded -Sid $expectedSid
         $base = 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList'
-        $plan = @(ConvertFrom-Json -InputObject '${cleanupPlanJson}')
+        # Windows PowerShell 5.1 emits a JSON array as one object. Enumerate it,
+        # or every count check below sees one entry whatever the plan holds.
+        $plan = @((ConvertFrom-Json -InputObject '${cleanupPlanJson}') | ForEach-Object { $_ })
 
         try {
           Assert-FixerProfileUnloaded -Sid $expectedSid
@@ -4443,9 +4527,17 @@ async function runFixFlow(event) {
 
   const settingsNonce = crypto.randomBytes(16).toString('hex');
   const powerShellPath = windowsTools.resolveTool('powershell.exe');
+  let firstRunContent;
+  try { firstRunContent = fs.readFileSync(getFirstRunScriptPath()); }
+  catch (_) {
+    // A damaged install must end as a reported failure, not a rejected repair.
+    step('profile-setup', `Set up the ${FIX_USER} profile`, 'fail',
+      'A file that ships with 1132 Fixer could not be read. Reinstall 1132 Fixer.');
+    return { success: false, error: 'preflight_failed', steps, warnings };
+  }
   const settingsScript = buildHelperSettingsScript({
     expectedSid: helperSID, expectedProfilePath: newUserProfile,
-    firstRunSource: getFirstRunScriptPath(), iconPath: getIconPath(), powerShellPath,
+    firstRunContent, iconPath: getIconPath(), powerShellPath,
     nonce: settingsNonce
   });
   const settingsLaunch = buildHelperSettingsLaunchScript({
@@ -4550,7 +4642,8 @@ async function runFixFlow(event) {
   `, { timeoutMs: 30000 });
 
   const vout = verify.stdout || '';
-  const vprobeFailed = verify.timedOut || !/VERIFY_/.test(vout);
+  const zoomVerified = verifiedZoomResult(verify);
+  const vprobeFailed = zoomVerified === null;
   const vget = (k) => {
     const m = new RegExp('^' + k + '=(.*)$', 'm').exec(vout);
     return m ? m[1].trim() : '';
@@ -4599,13 +4692,13 @@ async function runFixFlow(event) {
   }
 
   // Zoom-under-user1 relaunch confirmation.
-  if (vget('VERIFY_ZOOM_USER1') === 'YES') {
+  if (zoomVerified === true) {
     send(`  Confirmed: Zoom.exe is running as ${FIX_USER}.`, 'out');
     step('relaunch', `Restart Zoom as ${FIX_USER}`, 'ok', '');
     receipt.zoomRelaunch = 'confirmed';
   } else if (vprobeFailed) {
-    step('relaunch', `Restart Zoom as ${FIX_USER}`, 'warn', 'could not confirm the relaunch — the verification probe did not finish');
-    warnings.push({ code: 'verify_probe_failed', message: 'The final verification probe did not finish; the receipt reflects what each step reported at the time.' });
+    step('relaunch', `Restart Zoom as ${FIX_USER}`, 'fail', 'could not confirm the relaunch');
+    warnings.push({ code: 'verify_probe_failed', message: 'The final check could not confirm that Zoom restarted. Review the details before trying again.' });
     receipt.zoomRelaunch = 'unverified';
   } else {
     send(`  WARNING: Zoom.exe is not running as ${FIX_USER} after the relaunch.`, 'err');
@@ -4637,6 +4730,10 @@ async function runFixFlow(event) {
   return {
     success: true,
     partial: verdict.partial,
+    // Only the live terminal IPC reply carries this process-local sequence.
+    // A probe may have printed YES before timing out or exiting nonzero.
+    verifiedRepairId: !vprobeFailed && verifiedForExplore(verify, receipt, steps, warnings)
+      ? ++verifiedRepairSequence : null,
     steps,
     warnings,
     receipt
@@ -5522,7 +5619,7 @@ async function buildPreflightScan() {
   for (const issue of scanIssues) {
     const keys = issue.operation === startupScan.OPERATIONS.WINDOWS_CHECKS
       ? SCAN_CARDS_FROM_WINDOWS_CHECKS
-      : (issue.operation === startupScan.OPERATIONS.ACCOUNT_PROBE && !settled.values.probe.ok
+      : (issue.operation === startupScan.OPERATIONS.ACCOUNT_PROBE
         ? SCAN_CARDS_FROM_ACCOUNT_PROBE
         : []);
     for (const key of keys) {
@@ -5555,6 +5652,13 @@ async function buildPreflightScan() {
 // main process adds version/OS/preflight and sanitizes user-identifying
 // strings before returning. Renderer presents Copy button.
 // ============================================================
+ipcMain.handle('copy-support-report', (event, id) =>
+  electronSecurity.copyReport(event.sender, id, require('electron').clipboard));
+ipcMain.handle('release-support-report', (event, id) =>
+  electronSecurity.releaseReport(event.sender, id));
+ipcMain.handle('withdraw-support-attachment', event =>
+  electronSecurity.withdrawAttachment(event.sender));
+
 ipcMain.handle('support-report', async (_event, context = {}) => {
   const { receipt = null, logTail = '', stage = '' } = context;
   const version = app.getVersion();
@@ -5600,6 +5704,17 @@ ipcMain.handle('support-report', async (_event, context = {}) => {
     if (hostname) {
       out = out.replace(new RegExp(`\\b${escRe(hostname)}\\b`, 'gi'), '<host>');
     }
+    // The log can include other profiles, network shares and error URLs.
+    out = out.replace(/\b(?:https?|ftp):\/\/[^\s]+/gi, '<url>')
+      .replace(/(?:authorization|bearer|password|passwd|token|api[_-]?key|secret)\b["']?[ \t]*(?:[:=]|[ \t])[^\r\n]*/gi, '<credential>')
+      .replace(/\S+/g, word => word.includes('@') ? '<email>' : word)
+      .replace(/(?:<host>|(?<![\p{L}\p{N}_.\\:-])[\p{L}\p{N}_.-]+)\\[^\r\n]*/gu, '<account>')
+      .replace(/(?:[a-z]:[\\/]|\\\\)[^\r\n]*/gi, path => {
+        // Preserve only known redaction markers, never a share or path suffix.
+        const label = /^C:\\Users\\<you>/i.test(path) ? 'C:\\Users\\<you>' : '<path>';
+        return label + (path.includes('<host>') ? ' <host>' : '') +
+          (path.includes('S-1-5-21-XXXX') ? ' S-1-5-21-XXXX-XXXX-XXXX-XXXX' : '');
+      });
     return out;
   };
 

@@ -9,10 +9,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [6.5.0] - 2026-11-23
 
+- Fixed: the repair no longer stops with "The new helper account could not be
+  verified" after creating the account. Adding it to the Users group failed.
+- Fixed: the repair now sets up the new helper account's Zoom settings. It used
+  the wrong account name, and it read Windows progress messages as errors.
+- Fixed: removing the old helper profile no longer fails when the app is started
+  from a PowerShell 7 window. Repair scripts now load only Windows' own modules.
+- Fixed: on a slow PC the startup check no longer ends with "Unable to complete"
+  every time. Each check step now allows 40 seconds instead of 20, because
+  Windows PowerShell can take more than 10 seconds to start there.
+- Fixed: on a standard Windows 11 PC the fix no longer ends with "some items need
+  attention" because camera and microphone access could not be granted. Windows
+  sets no machine-wide value for desktop apps by default, and the fix treated that
+  as unknown. A missing machine value now follows the device setting; an explicit
+  "Deny" still blocks, and any other value is still reported as not verified.
+- Fixed: on current Windows 11 builds the repair no longer stops with "The prior
+  helper profile could not be removed safely". One Windows folder in every
+  profile (`AppData\Local\Microsoft\Windows\SFAP`) lets administrators only
+  delete it, and the cleanup asked for more access than that. Cleanup now asks
+  only for delete access. A read-only file still stops the cleanup safely.
+- Fixed: closing the app while it is checking or repairing no longer leaves it
+  unable to exit. Windows can report an error when it stops a helper program
+  whose own short-lived child already ended. The app now confirms with one
+  read-only process list that every program Windows reported stopping is gone.
+  It still never stops the same program twice, and any of those programs that
+  is still running keeps the app open as before.
+
 6.5.0 is the first release after 6.4.0. Version 6.4.1 was prepared but never
 published, so 6.5.0 also contains every change listed under 6.4.1 below.
 
 ### Changed
+
+- After a verified repair, Explore opens once over Complete. Press Escape
+  to return to Open Zoom. Websites open only when you choose a destination.
+
+- **About → Explore** now lists Botify Guard once, adds PnP Directory,
+  PnP Directory Live, WavePort Sync and WavePort Player, and updates
+  the product names and icons. A delayed browser response can no longer
+  overwrite a newer result or appear after the dialog reopens.
 
 - **The startup check reports when the helper account has administrator rights.** 1132
   Fixer 5.2.0 to 5.5.1 made `user1` an administrator with a password that was
@@ -106,6 +140,12 @@ published, so 6.5.0 also contains every change listed under 6.4.1 below.
 
 ### Fixed
 
+- Removing an old helper profile works under Windows PowerShell 5.1, including an account that never signed in or has a `.bak` profile key.
+- Profile removal deletes the read-only folders every Windows profile contains and the protected compatibility junctions.
+- The Portable build applies helper settings without reading files from your temporary folder.
+- Read-only safety checks in the repair wait up to 60 seconds, so a slow PC no longer stops with "Windows profile services could not be verified".
+- **Fix now** stays unavailable when the helper account check did not finish.
+- The repair stops if you approve the Windows prompt with a different administrator account from the one signed in.
 - The repair stops before account or profile changes if the profile inventory is missing its list of entries. An explicitly empty list remains valid (#252).
 - Startup no longer reports every failure as "The startup check did not
   finish in time", and one failed operation no longer marks all nine checks as

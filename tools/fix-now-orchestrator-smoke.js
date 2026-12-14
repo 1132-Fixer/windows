@@ -70,6 +70,120 @@ check(messages.WIZARD.CONFIRM_BODY.includes('completed changes remain'), 'confir
 check(messages.WIZARD.SUCCESS_TITLE === 'Complete', 'success title');
 check(messages.WIZARD.FAIL_TITLE === "Couldn't complete the fix", 'failure title');
 
+{
+  const vm = require('node:vm');
+  let now = 0;
+  let disconnected = false;
+  class Observer {
+    static supportedEntryTypes = ['longtask'];
+    observe() {}
+    takeRecords() { return [{ duration: 51 }, { duration: 251 }]; }
+    disconnect() { disconnected = true; }
+  }
+  const env = { performance: { now: () => now }, PerformanceObserver: Observer };
+  vm.runInNewContext(renderer.slice(renderer.indexOf('function startRepairTiming'), renderer.indexOf('async function runFix()')), env);
+  const timer = env.startRepairTiming();
+  now = 1000;
+  timer.mark('[2/8] private fixture');
+  timer.stage('verify');
+  now = 2250;
+  const stats = timer.finish();
+  check(stats.stageMs.prep === 1000 && stats.stageMs.verify === 1250, 'record stage changes separately from log traffic');
+  check(renderer.includes("line.startsWith('[V] ')) advanceStageTo('receipt')") &&
+    renderer.includes("repairTiming.stage('result')"), 'separate final verification from post-repair actions');
+  check(stats.headersMs[2] === 1000 && stats.gapsOver1s === 1 && stats.maxLogGapMs === 1250 &&
+    stats.totalMs === 2250 && !JSON.stringify(stats).includes('private'), 'repair timing counts final silence without log content');
+  check(disconnected && stats.tasksOver50ms === 2 && stats.tasksOver250ms === 1, 'long task counts and observer cleanup');
+  let paints = 0;
+  const stages = { STAGE_ORDER: ['prep', 'verify', 'consent', 'launch', 'receipt'], STAGE_LABEL: {},
+    repairTiming: null, setStageState() {}, updateFixProgress() { paints++; } };
+  vm.runInNewContext(renderer.slice(renderer.indexOf('function advanceStageTo'), renderer.indexOf('function finalizeStages')), stages);
+  stages.advanceStageTo('launch');
+  check(paints === 1, 'render once after a stage transition');
+}
+
+// Exercise the shipped frame callbacks without starting Electron or a repair.
+{
+  const vm = require('node:vm');
+  const frames = [];
+  const events = [];
+  const listeners = new Map();
+  const target = {
+    addEventListener: (name, fn) => listeners.set(name, fn),
+    removeEventListener: name => listeners.delete(name)
+  };
+  let focused = true;
+  let blocked = false;
+  let changed;
+  const env = {
+    advisoryWarnings: require('../run-verdict').advisoryWarnings,
+    window: target,
+    MutationObserver: class {
+      constructor(fn) { changed = fn; }
+      observe() {}
+      disconnect() { changed = null; }
+    },
+    isRunning: false, paneRevision: 1, exploreRequest: 0, detailsOpen: () => false,
+    document: {
+      ...target, hasFocus: () => focused,
+      documentElement: { dataset: { fixOutcome: 'success' } },
+      body: { dataset: { compactState: 'success' } }, querySelector: () => blocked
+    },
+    launchBtn: { getClientRects: () => [{}], focus: () => events.push('focus') }, openExplore: () => events.push('dialog'),
+    requestAnimationFrame: cb => { frames.push(cb); return cb; },
+    cancelAnimationFrame: cb => frames.splice(frames.indexOf(cb), 1)
+  };
+  vm.runInNewContext(renderer.slice(renderer.indexOf('let lastExploreRepair'), renderer.indexOf('let exploreOpener')), env);
+  const result = { success: true, partial: false, receipt: { zoomRelaunch: 'confirmed' }, verifiedRepairId: 1 };
+  for (const invalid of [{ success: false }, { partial: true }, { cancelled: true }, { restored: true },
+    { cancelTooLate: true }, { warnings: [{}] }, { receipt: null }, { verifiedRepairId: undefined }]) {
+    env.offerExplore({ ...result, ...invalid });
+    result.verifiedRepairId++;
+  }
+  check(!frames.length, 'Invalid or replayed outcomes cannot schedule discovery');
+  env.offerExplore(result);
+  env.offerExplore(result);
+  frames.shift()();
+  check(frames.length === 1 && !events.length, 'Complete gets a frame before the chooser');
+  frames.shift()();
+  env.offerExplore(result);
+  check(!frames.length && events.join() === 'focus,dialog', 'Exactly one dialog with a focus return target');
+  env.offerExplore({ ...result, verifiedRepairId: 10 });
+  frames.shift()();
+  env.paneRevision++;
+  frames.shift()();
+  check(events.length === 2, 'A newer pane invalidates a queued offer');
+  env.offerExplore({ ...result, verifiedRepairId: 11 });
+  frames.shift()();
+  frames.shift()();
+  check(events.length === 4, 'A new repair can open the chooser again');
+  blocked = true;
+  env.offerExplore({ ...result, verifiedRepairId: 12, warnings: [{ code: 'dpapi_seal_failed' }] });
+  frames.shift()();
+  check(!frames.length && events.length === 4, 'Overlapping dialog defers without polling');
+  blocked = false;
+  changed();
+  frames.shift()();
+  focused = false;
+  listeners.get('blur')();
+  frames.shift()();
+  check(!frames.length && events.length === 4, 'Losing focus defers the second frame');
+  focused = true;
+  listeners.get('focus')();
+  frames.shift()();
+  frames.shift()();
+  check(events.length === 6 && !listeners.size && !changed, 'Regaining focus waits for paint and releases listeners');
+  env.document.body.dataset.compactState = 'fixing';
+  env.offerExplore({ ...result, verifiedRepairId: 13 });
+  frames.shift()();
+  env.document.body.dataset.compactState = 'success';
+  changed();
+  frames.shift()();
+  env.cancelExploreOffer();
+  check(!frames.length && !listeners.size && !changed && events.length === 6, 'Manual Explore cancels a pending offer');
+  check(renderer.includes('if (!partial) offerExplore(result);'), 'A shortcut failure does not override the repair verdict');
+}
+
 if (failures) {
   console.error(`fix-now-orchestrator-smoke: ${failures} failure(s)`);
   process.exit(1);

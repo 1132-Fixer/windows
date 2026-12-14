@@ -7,7 +7,8 @@ const path = require('path');
 const WINDOWS_TOOLS = Object.freeze([
   'powershell.exe', 'taskkill.exe', 'robocopy.exe', 'icacls.exe',
   'takeown.exe', 'net.exe', 'reg.exe', 'sc.exe', 'attrib.exe',
-  'cmd.exe', 'whoami.exe', 'quser.exe', 'logoff.exe', 'msiexec.exe'
+  'cmd.exe', 'whoami.exe', 'quser.exe', 'logoff.exe', 'msiexec.exe',
+  'tasklist.exe'
 ]);
 const TOOL_NAMES = new Set(WINDOWS_TOOLS);
 
@@ -141,6 +142,10 @@ const PS_STDIN_ARGS = Object.freeze([
 ]);
 
 const PS_TOOL_PREAMBLE = [
+  // Inbox modules only. Started from PowerShell 7, Windows PowerShell inherits
+  // its module path and then cannot load Microsoft.PowerShell.Security; a user
+  // module folder must never feed an elevated script either.
+  "$env:PSModulePath = Join-Path $PSHOME 'Modules'",
   'function Resolve-FixerTool([string]$Name) {',
   `  $allowed = @(${WINDOWS_TOOLS.map(name => `'${name}'`).join(', ')})`,
   "  if ($Name -cnotin $allowed) { throw 'Windows tool is not supported.' }",

@@ -38,23 +38,29 @@ function functionSource(source, name) {
   const copyStart = renderer.indexOf("copyErrBtn.addEventListener('click',");
   const copyEnd = renderer.indexOf('\n});', copyStart);
   assert.ok(copyStart >= 0 && copyEnd > copyStart);
-  for (const outcome of ['missing', 'error', 'sanitized']) {
+  for (const outcome of ['missing', 'error', 'sanitized', 'busy']) {
     let click;
+    let status;
+    const id = 'a'.repeat(32);
     const writes = [];
     const context = {
       copyErrBtn: { addEventListener: (_name, handler) => { click = handler; } },
       lastReceipt: null, logBuffer: ['private fixture log must never reach clipboard'], lastStageLabel: 'fixture',
-      COPY_ERR_LABEL: 'Copy error details', setTimeout: fn => fn(),
+      COPY_ERR_LABEL: 'Copy error details', setTimeout: fn => { status = context.copyErrBtn.textContent; fn(); },
       window: { electronAPI: { supportReport: async () => {
         if (outcome === 'error') throw new Error('offline fixture');
-        return outcome === 'sanitized' ? { markdown: 'safe support fixture' } : null;
+        return outcome === 'missing' ? null : { markdown: 'safe support fixture', copyId: id };
+      }, releaseSupportReport: async () => true, copySupportReport: async handle => {
+        writes.push(handle);
+        return outcome === 'sanitized';
       } } },
       navigator: { clipboard: { writeText: async text => writes.push(text) } }
     };
     vm.runInNewContext(renderer.slice(copyStart, copyEnd + 4), context);
     await click();
-    check(outcome === 'sanitized' ? writes.length === 1 && writes[0] === 'safe support fixture' : writes.length === 0,
+    check(['sanitized', 'busy'].includes(outcome) ? writes.length === 1 && writes[0] === id : writes.length === 0,
       `${outcome} report cannot fall back to raw logs`);
+    check(status.startsWith('Copied') === (outcome === 'sanitized'), 'only confirmed copy reports success');
     check(context.copyErrBtn.disabled === false, `${outcome} copy action is released`);
   }
 
@@ -115,6 +121,7 @@ function functionSource(source, name) {
       buildHelperSettingsScript: () => 'inert child', buildHelperSettingsLaunchScript: () => 'inert parent',
       helperSettingsCustodyUnverified: false, criticalOps: { poll() {} }, send() {}, warnings: [],
       step: (...args) => steps.push(args), steps,
+      fs: { readFileSync: () => Buffer.from('inert first-run') },
       runPSScript: async () => {
         check(frame.helperSettingsCustodyUnverified === true, `${name}: custody is latched before dispatch`);
         if (!result) throw new Error('synthetic transport failure');

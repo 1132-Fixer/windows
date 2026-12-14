@@ -31,7 +31,7 @@ try {
   finally { $character = $null; [Array]::Clear($chars, 0, $chars.Length) }
   $pw.MakeReadOnly()
   $credential = [System.Management.Automation.PSCredential]::new(
-    ([Environment]::MachineName + '\${literal(helperUser)}'), $pw)
+    ([Environment]::MachineName + '${'\\'}${literal(helperUser)}'), $pw)
   # Parent-owned data files never contain credentials or executable temp paths.
   $inPath = [IO.Path]::GetTempFileName()
   [IO.File]::WriteAllBytes($inPath, [Convert]::FromBase64String('${inputBytes}'))
@@ -39,7 +39,7 @@ try {
   $errPath = [IO.Path]::GetTempFileName()
   $launchAttempted = $true
   $child = Start-Process -FilePath '${literal(powerShellPath)}' -ArgumentList @(
-    '-NoProfile', '-NonInteractive', '-EncodedCommand', '${encoded}') -Credential $credential -LoadUserProfile -WindowStyle Hidden -PassThru -RedirectStandardInput $inPath -RedirectStandardOutput $outPath -RedirectStandardError $errPath -ErrorAction Stop
+    '-NoProfile', '-NonInteractive', '-EncodedCommand', '${encoded}') -WorkingDirectory ([Environment]::SystemDirectory) -Credential $credential -LoadUserProfile -WindowStyle Hidden -PassThru -RedirectStandardInput $inPath -RedirectStandardOutput $outPath -RedirectStandardError $errPath -ErrorAction Stop
   $held = $child.SafeHandle
   if ($null -eq $held -or $held.IsInvalid -or $held.IsClosed) { throw 'child custody unavailable' }
   if (-not $child.WaitForExit(30000)) { throw 'child deadline exceeded' }

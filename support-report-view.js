@@ -32,19 +32,24 @@ function createSupportReportController(deps) {
     setStatus('', '');
     setText(text.GENERATING);
     let markdown = null;
+    let copyId;
     try {
       const result = await requestReport(input);
+      copyId = result?.copyId;
       if (result && typeof result.markdown === 'string' && result.markdown) markdown = result.markdown;
     } catch (_) {
       // The error is deliberately not used (A14).
       markdown = null;
     }
-    if (mine !== generation) return 'stale';
+    if (mine !== generation) {
+      if (copyId) deps.releaseReport(copyId);
+      return 'stale';
+    }
     if (markdown === null) {
       setText(failureText());
       return 'failed';
     }
-    report = markdown;
+    report = { markdown, copyId };
     setText(markdown);
     setCopyEnabled(true);
     return 'ready';
@@ -52,6 +57,7 @@ function createSupportReportController(deps) {
 
   function close() {
     generation++;
+    if (report?.copyId) deps.releaseReport(report.copyId);
     report = null;
     setCopyEnabled(false);
   }
@@ -64,7 +70,7 @@ function createSupportReportController(deps) {
     const current = report;
     const mine = generation;
     try {
-      await writeClipboard(current);
+      await writeClipboard(current.markdown, current.copyId);
       // The window may have closed or reopened during the write.
       if (mine !== generation) return 'stale';
       setStatus(text.COPIED, 'success');

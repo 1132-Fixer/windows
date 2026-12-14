@@ -105,6 +105,7 @@ function harness(options = {}) {
     Date: { now: () => clock },
     StringDecoder,
     Buffer,
+    process: { pid: 4200 },
     console: { warn: message => lines.push({ line: String(message), kind: 'warn' }) }
   };
   vm.createContext(context);
@@ -113,6 +114,7 @@ function harness(options = {}) {
     wrapperSource('spawnWindowsToolSync'),
     wrapperSource('childTreeCustody'),
     functionSource('terminateChildTree'),
+    functionSource('proveTreeAbsent'),
     functionSource('terminationEvidence'),
     functionSource('killActiveChildren'),
     functionSource('runProcess'),
@@ -362,6 +364,62 @@ function check(condition, name) {
     check(stopped === false && stoppedAgain === false && !resolved && h.kills.length === 1 && h.child.kills.length === 0 &&
       h.activeChildren.has(h.child) && h.unprovedChildTrees.has(h.child),
       'fatal cleanup retains custody and never retries an unproved PID');
+  }
+  {
+    // taskkill /T race (measured 5 of 60 on Windows 11): the tree is gone but a
+    // short-lived member exited mid-kill, so taskkill exits 255.
+    const raceOutput = 'SUCCESS: The process with PID 11400 (child process of PID 11320) has been terminated.\r\n' +
+      'SUCCESS: The process with PID 11320 (child process of PID 4200) has been terminated.\r\n' +
+      'ERROR: The process with PID 11512 (child process of PID 11320) could not be terminated.\r\n';
+    const snapshot = pids => ({ status: 0, stdout: pids.map(pid => `"x.exe","${pid}","Console","1","1,000 K"`).join('\r\n') });
+    const scenarios = [
+      ['race proved by a complete snapshot', [{ status: 255, stdout: raceOutput }, snapshot([4, 4200, 9000])], true, 'snapshot-absent'],
+      ['a listed member still running', [{ status: 255, stdout: raceOutput }, snapshot([4, 4200, 11512])], false, 'tree-member-running'],
+      ['a timed-out snapshot', [{ status: 255, stdout: raceOutput }, { status: null, error: Object.assign(new Error('t'), { code: 'ETIMEDOUT' }), stdout: snapshot([4200]).stdout }], false, 'snapshot-unavailable'],
+      ['a snapshot that omits this process', [{ status: 255, stdout: raceOutput }, snapshot([4, 9000])], false, 'snapshot-incomplete'],
+      ['output that never names the root', [{ status: 255, stdout: 'ERROR: access denied for PID 777\r\n' }, snapshot([4200])], false, 'root-not-enumerated'],
+      ['a root that was already gone (descendants never listed)', [{ status: 128, stdout: 'ERROR: The process "11320" not found.\r\n' }, snapshot([4, 4200, 11999])], false, 'root-not-enumerated'],
+      ['a root named without this process as parent', [{ status: 255, stdout: 'ERROR: The process with PID 11320 could not be terminated.\r\nSUCCESS: The process with PID 11400 (child process of PID 11320) has been terminated.\r\n' }, snapshot([4, 4200])], false, 'root-not-enumerated'],
+      ['a snapshot that throws', [{ status: 255, stdout: raceOutput }, new Error('spawn failed')], false, 'snapshot-unavailable']
+    ];
+    for (const [name, results, proved, reason] of scenarios) {
+      const h = harness({ taskkillResults: results });
+      const pending = h.run('net.exe', [], { timeoutMs: 0 });
+      const stopped = h.killAll();
+      const evidence = h.lines.map(item => item.line).join('\n');
+      check(stopped === proved && h.activeChildren.has(h.child) === !proved &&
+        h.child.kills.length === 0 && evidence.includes(`snapshotProof=${reason}`),
+        `non-zero tree kill: ${name} gives proved=${proved} (${reason})`);
+      const killCalls = h.kills.filter(call => /taskkill\.exe$/i.test(call.exe));
+      const snapshotCalls = h.kills.filter(call => /tasklist\.exe$/i.test(call.exe));
+      check(killCalls.length === 1 && (reason === 'root-not-enumerated' ? snapshotCalls.length === 0 : snapshotCalls.length === 1) &&
+        (snapshotCalls.length === 0 || JSON.stringify(snapshotCalls[0].args) === JSON.stringify(['/FO', 'CSV', '/NH'])),
+        `non-zero tree kill: ${name} uses one kill and at most one read-only snapshot`);
+      if (!proved) check(h.killAll() === false && h.kills.filter(call => /taskkill\.exe$/i.test(call.exe)).length === 1,
+        `non-zero tree kill: ${name} never retries the PID`);
+      void pending;
+    }
+    const h = harness({ taskkillResults: [{ status: 1 }] });
+    h.run('net.exe', [], { timeoutMs: 0 });
+    check(h.killAll() === false && h.kills.length === 1,
+      'a non-zero kill without output naming the root takes no snapshot and stays unproved');
+    const timedOut = harness({ taskkillResults: [
+      { status: null, error: Object.assign(new Error('t'), { code: 'ETIMEDOUT' }), stdout: raceOutput }, snapshot([4200])] });
+    timedOut.run('net.exe', [], { timeoutMs: 0 });
+    check(timedOut.killAll() === false && timedOut.kills.length === 1 &&
+      timedOut.lines.some(item => /snapshotProof=none/.test(item.line)),
+      'a timed-out taskkill never reaches the snapshot proof');
+    const encoded = harness({ taskkillResults: [{ status: 0 }] });
+    encoded.run('net.exe', [], { timeoutMs: 0 });
+    encoded.killAll();
+    check(encoded.kills[0].opts.encoding === 'latin1' && encoded.kills[0].opts.timeout === 10000,
+      'the tree kill captures its output as text within the unchanged 10 s limit');
+    // Documented limit, the same as a status-0 taskkill: a process that taskkill
+    // never enumerated (started after enumeration) is not part of the proof.
+    const unnamed = harness({ taskkillResults: [{ status: 255, stdout: raceOutput }, snapshot([4, 4200, 11999])] });
+    unnamed.run('net.exe', [], { timeoutMs: 0 });
+    check(unnamed.killAll() === true && unnamed.kills[1].opts.timeout === 5000,
+      'known limit, pinned on purpose (a parent-PID check would change it): the proof covers every process taskkill named, not later ones; 5 s snapshot limit');
   }
   {
     const h = harness();

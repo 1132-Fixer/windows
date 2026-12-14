@@ -82,6 +82,22 @@ async function check(name, test) {
 }
 
 async function main() {
+  await check('privacy.local-machine-account', async () =>
+    !(await report({ stage: 'HOST-FIXTURE\\Other Person' })).includes('Other Person'));
+  await check('privacy.domain-account', async () => !(await report({ logTail: 'DOMAIN\\private-user' })).includes('private-user'));
+  await check('privacy.domain-multiword-unicode', async () => {
+    const md = await report({ logTail: 'ORG\\First Private\n組織\\用戶 Private' });
+    return !md.includes('Private') && !md.includes('用戶');
+  });
+  await check('privacy.share-suffix-and-prefixed-keys', async () => {
+    const md = await report({ logTail: '\\\\HOST-FIXTURE\\private-share\\private-file\naccess_token=private\nclient_secret=private' });
+    return !md.includes('private');
+  });
+  await check('privacy.foreign-paths-and-credentials', async () => {
+    const md = await report({ stage: 'token=fixture-private', receipt: { camera: 'other@example.test' },
+      logTail: 'D:\\Users\\Elsewhere\\private\n\\\\server\\private\nhttps://guest:fixture-private@example.test/\nAuthorization: Bearer fixture-private' });
+    return !/Elsewhere|private|example\.test|server\\private/.test(md);
+  });
   await check('contract.empty-context', async () => {
     const md = await report(undefined, { elevated: false });
     return md.includes('## 1132 Fixer — Support Report') &&
