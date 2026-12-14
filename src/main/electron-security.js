@@ -108,15 +108,15 @@ const ZOOM_HOSTS = new Set(['zoom.us', 'www.zoom.us']);
 const EXPLORE_DESTINATIONS = Object.freeze({
   fixer: 'https://botify-network.com/apps/1132-fixer',
   botify: 'https://botify-network.com/',
+  primeHosting: 'https://primehosting.dev/',
   gifDirectory: 'https://gif.directory/',
-  kickbot: 'https://botify-network.com/apps/botifykickbot',
-  modbot: 'https://botify-network.com/apps/botify-guard',
+  guard: 'https://botify-network.com/apps/botify-guard',
+  pnpDirectory: 'https://botify-network.com/apps/pnp-directory',
+  pnpLive: 'https://botify-network.com/apps/pnp-directory-live',
   emojiGenerator: 'https://botify-network.com/apps/emoji-generator-bot',
   makeItGif: 'https://botify-network.com/apps/makeitgif',
-  // Prime Hosting (Explore addendum 2026-08-25). Exact origin, no
-  // subdomains: the map is a fixed key->URL table, so an entry here can
-  // never widen into a wildcard the way a host allowlist can.
-  primeHosting: 'https://primehosting.dev/',
+  waveportSync: 'https://botify-network.com/waveport#sync',
+  waveportPlayer: 'https://botify-network.com/waveport#player',
 });
 
 // key -> approved https URL, or null for anything not in the fixed map.

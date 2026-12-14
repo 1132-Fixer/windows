@@ -898,11 +898,8 @@
        footer, which read as a statement about every product listed —
        including ones this project does not own and cannot speak for.
 
-       SIZED FOR THE REAL WINDOW. The host window is 900×700 (min
-       720×640), so the wide three-column layout is opt-in on a resized
-       window and the standard layout is what most users actually see.
-       The panel adapts to the host; the host is never enlarged to suit
-       the panel.
+       Use the compact window by default. Only the directory scrolls.
+       The host keeps its original size.
        ============================================================ */
 
     /* Component-scoped semantic tokens. Mapped onto the existing
@@ -915,7 +912,7 @@
       --explore-border-strong:  var(--color-explore-border);
       --explore-text:           var(--text);
       --explore-text-secondary: var(--muted);
-      --explore-text-muted:     var(--dim);
+      --explore-text-muted:     var(--muted);
       --explore-accent-blue:    var(--accent-text);
       --explore-accent-violet:  var(--color-explore-violet);
       --explore-accent-purple:  var(--color-explore-purple);
@@ -978,7 +975,7 @@
     /* The body scrolls, never the card: the title and the close control
        stay reachable at 125%/150% scaling and in a 640px-tall window,
        which is the case that would otherwise clip the dismiss button. */
-    .explore-body { min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: 4px; }
+    .explore-body { min-height: 0; overflow-y: auto; padding: var(--s-1); scroll-padding: var(--s-2); }
     .explore-body::-webkit-scrollbar { width: 8px; }
     .explore-body::-webkit-scrollbar-thumb { background: var(--explore-border-strong); border-radius: 4px; }
 
@@ -1013,8 +1010,7 @@
       margin-bottom: var(--s-2);
     }
     .explore-hero-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
-    /* Stacked by default; a centred horizontal group on a short viewport,
-       which is what buys back the ~50px the three destination rows need. */
+    /* Stack on tall windows and center the group horizontally on short ones. */
     .explore-hero-main { display: flex; flex-direction: column; align-items: center; }
     .explore-hero-copy { min-width: 0; }
     .explore-hero-name {
@@ -1144,6 +1140,9 @@
       place-items: center;
     }
     .explore-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    /* The two WavePort exports have transparent margins on all sides. */
+    [data-explore="waveportPlayer"] .explore-logo img,
+    [data-explore="waveportSync"] .explore-logo img { transform: scale(1.6); }
     .explore-logo.fallback {
       background: var(--surface-hover);
       color: var(--explore-text-muted);
@@ -1164,23 +1163,17 @@
     .explore-open { width: 17px; height: 17px; flex-shrink: 0; color: var(--explore-text-muted); }
     .explore-choice:hover .explore-open { color: var(--accent-text); }
 
-    /* ---- STANDARD layout (720–879px) ----------------------------- */
-    /* Below the wide breakpoint an organization column would be under
-       220px, so the third card goes full width rather than being
-       squeezed to preserve a nominal three-column grid. */
-    .explore-grid-organizations > :nth-child(3) { grid-column: 1 / -1; }
-
-    /* ---- WIDE layout ---------------------------------------------
-       Breakpoint is CONTENT-DRIVEN, not a round number. The Explore
-       modal gets ~828 logical pixels of width, which leaves a 778px panel
-       — about 240px per organization column, wide enough for the longest
-       description to wrap to two readable lines. Anchoring the wide
-       layout at 820px is what lets the DEFAULT modal show Organizations
-       as one three-column row; pushing GIF Directory onto its own row
-       would add a fourth destination row and blow the height budget. */
+    /* The three-item sections use a full final row at intermediate widths. */
+    @media (min-width: 720px) and (max-width: 819px) {
+      .explore-grid-organizations > :last-child,
+      .explore-grid-community > :last-child { grid-column: 1 / -1; }
+    }
     @media (min-width: 820px) {
-      .explore-grid-organizations { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .explore-grid-organizations > :nth-child(3) { grid-column: auto; }
+      .explore-grid-organizations,
+      .explore-grid-community { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (min-width: 1100px) {
+      .explore-grid-media { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
 
     /* Only a genuinely large window gets the roomier vertical hero. */
@@ -1190,22 +1183,7 @@
       .explore-hero-desc { font-size: 17px; line-height: 23px; }
     }
 
-    /* ---- SHORT VIEWPORT ------------------------------------------
-       The host window is 700px tall. The hero sizes this design would
-       otherwise use are tuned for a much taller window, and at 700px they
-       push the last row of cards off the bottom — so on a short viewport
-       the hero compresses rather than the directory scrolling. It stays
-       the largest element on the panel by a wide margin; it just stops
-       spending height it does not have. Tall windows keep the full hero. */
-    /* ---- SHORT VIEWPORT (the real 828x630 modal) -----------------
-       The Explore modal gets ~828x630 logical pixels at 100% scaling, and
-       the whole directory has to fit inside it: header, hero, three
-       destination rows, eight destinations, bottom padding and border,
-       with no scrollbar. That is a fixed budget of roughly 594px of
-       content, so the hero becomes a centred HORIZONTAL group — logo
-       beside the name rather than above it. It stays the largest, boldest,
-       centred element on the panel; it just stops being dominant by
-       consuming half the available height. */
+    /* Keep the logo and title centered as a group in short windows. */
     @media (max-height: 800px) {
       .explore-card { padding: var(--s-4) var(--s-4) var(--s-4); }
       .explore-card .fb-title { font-size: 24px; line-height: 30px; }
@@ -1233,6 +1211,19 @@
       .explore-desc { font-size: 12px; line-height: 16px; }
     }
 
+    /* A resized short window has room for all four rows. */
+    @media (min-width: 820px) and (max-height: 800px) {
+      .explore-card { padding: var(--s-3); }
+      .explore-sub { margin-bottom: var(--s-1); }
+      .explore-hero { padding: var(--s-2); }
+      .explore-hero-eyebrow { margin-bottom: 0; }
+      .explore-hero-actions, .explore-hero-note { margin-top: var(--s-1); }
+      .explore-section, .explore-network-intro { margin-top: var(--s-2); }
+      .explore-grid { gap: var(--s-2); }
+      .explore-choice { gap: var(--s-2); padding: var(--s-2); min-height: var(--s-8); }
+      .explore-logo { width: var(--s-7); height: var(--s-7); }
+    }
+
     /* ---- COMPACT layout ----------------------------------------- */
     /* Below 720px, or whenever text scaling makes two columns unsafe,
        every row collapses to one column in the same reading order. */
@@ -1240,7 +1231,7 @@
       .explore-card { padding: var(--s-4) var(--s-4) var(--s-4); }
       .explore-grid { grid-template-columns: 1fr; }
       .explore-hero { padding: var(--s-3) var(--s-4) var(--s-4); }
-      .explore-hero-logo { width: 84px; height: 84px; }
+      .explore-hero-logo { width: 60px; height: 60px; }
       .explore-hero-name { font-size: 28px; line-height: 34px; }
       .explore-hero-desc { font-size: 16px; line-height: 22px; }
       .explore-card .fb-title { font-size: 23px; line-height: 29px; }
@@ -1483,6 +1474,11 @@
     .footer-link:active { background: var(--surface-pressed); color: var(--text); }
     .footer-link:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     .app-footer-right .footer-link + .footer-link { margin-left: var(--s-1); }
+    /* Keep About and the full disclosure on one line at the default width. */
+    @media (min-width: 480px) and (max-width: 560px) {
+      .app-footer { padding-inline: var(--s-2); gap: var(--s-1); }
+      .app-footer-left { gap: var(--s-1); }
+    }
     /* Narrow windows: the link group drops under the disclosure instead of
        colliding with it; the footer grows by one row, never scrolls. */
     @media (max-width: 479px) {
@@ -2063,14 +2059,12 @@
 
   <!-- ============================================================
        Explore modal — destination chooser only (directive 2026-08-23).
-       Reuses the existing modal system (.fb-overlay/.fb-card) and the
-       feedback chooser's .fb-choice treatment; both destinations are
-       equal choices, Close is secondary. The sites open in the system
-       browser via a fixed destination-key IPC — never in this window.
+       Each button sends a fixed destination key to the main process.
+       Sites open in the system browser.
        ============================================================ -->
   <div class="fb-overlay" id="exploreOverlay" role="dialog" aria-modal="true" aria-label="Explore" aria-labelledby="exploreTitle">
     <div class="fb-card explore-card">
-      <!-- 32×32 top-right dismiss (§26); Escape also closes. -->
+      <!-- Escape and the top-right button close the dialog. -->
       <button class="explore-close-x" id="exploreClose" type="button" aria-label="Close Explore">
         <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m1 1 8 8M9 1 1 9"/></svg>
       </button>

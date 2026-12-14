@@ -40,6 +40,11 @@ published, so 6.5.0 also contains every change listed under 6.4.1 below.
 
 ### Changed
 
+- **About → Explore** now lists Botify Guard once, adds PnP Directory,
+  PnP Directory Live, WavePort Sync and WavePort Player, and updates
+  the product names and icons. A delayed browser response can no longer
+  overwrite a newer result or appear after the dialog reopens.
+
 - **The startup check reports when the helper account has administrator rights.** 1132
   Fixer 5.2.0 to 5.5.1 made `user1` an administrator with a password that was
   the same on every computer where it ran. When `user1` is still in the local

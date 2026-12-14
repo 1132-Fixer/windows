@@ -144,11 +144,12 @@ FEATURED
 Explore the network
 
 ORGANIZATIONS & SERVICES
-  Botify Network      Prime Hosting       GIF Directory
-BOTS
-  BotifyKickBot       Botify Guard
-CREATIVE TOOLS
-  Emoji Generator     Make It GIF
+  Botify Network      PRIME Hosting Dev     GIF Directory
+COMMUNITY
+  Botify Guard        PnP Directory         PnP Directory Live
+CREATIVE TOOLS & MUSIC
+  Emoji Generator Bot    MakeItGIF
+  WavePort Sync          WavePort Player
 ```
 
 The independence line lives **inside the hero**, not in a panel footer. As a
@@ -173,25 +174,30 @@ URL — not even a different path on an approved host.
 | # | id | Name | Description | Category | URL |
 |--:|----|------|-------------|----------|-----|
 | 1 | `fixer` | 1132 Fixer | Project website | featured | `https://botify-network.com/apps/1132-fixer` |
-| 2 | `botify` | Botify Network | Network home | organizations | `https://botify-network.com/` |
-| 3 | `primeHosting` | Prime Hosting | Hosting and developer services | organizations | `https://primehosting.dev/` |
-| 4 | `gifDirectory` | GIF Directory | Organize and discover GIFs | organizations | `https://gif.directory/` |
-| 5 | `kickbot` | BotifyKickBot | Moderation bot | bots | `https://botify-network.com/apps/botifykickbot` |
-| 6 | `modbot` | Botify Guard | Community management bot | bots | `https://botify-network.com/apps/botify-guard` |
-| 7 | `emojiGenerator` | Emoji Generator | Create custom emoji | creative-tools | `https://botify-network.com/apps/emoji-generator-bot` |
-| 8 | `makeItGif` | Make It GIF | Create and convert GIFs | creative-tools | `https://botify-network.com/apps/makeitgif` |
+| 2 | `botify` | Botify Network | Browse all products | organizations | `https://botify-network.com/` |
+| 3 | `primeHosting` | PRIME Hosting Dev | Developer projects | organizations | `https://primehosting.dev/` |
+| 4 | `gifDirectory` | GIF Directory | Find and save GIFs | organizations | `https://gif.directory/` |
+| 5 | `guard` | Botify Guard | Moderate groups | community | `https://botify-network.com/apps/botify-guard` |
+| 6 | `pnpDirectory` | PnP Directory | Find groups | community | `https://botify-network.com/apps/pnp-directory` |
+| 7 | `pnpLive` | PnP Directory Live | See live activity | community | `https://botify-network.com/apps/pnp-directory-live` |
+| 8 | `emojiGenerator` | Emoji Generator Bot | Create custom emoji | media | `https://botify-network.com/apps/emoji-generator-bot` |
+| 9 | `makeItGif` | MakeItGIF | Turn videos into GIFs | media | `https://botify-network.com/apps/makeitgif` |
+| 10 | `waveportSync` | WavePort Sync | Sync your SoundCloud library | media | `https://botify-network.com/waveport#sync` |
+| 11 | `waveportPlayer` | WavePort Player | Play local music | media | `https://botify-network.com/waveport#player` |
 
-The product website destinations were updated in October 2026: 1132 Fixer
-uses its canonical app page, and Botify ModBot is now publicly named Botify
-Guard at `/apps/botify-guard`. The internal `modbot` destination key and icon
-path remain stable; they are not API endpoints or public product names.
-`tools/electron-security-smoke.js` pins the whole table so a silent edit fails.
+The December 2026 [network directory](https://botify-network.com/apps)
+lists nine live products, including 1132 Fixer. The network and hosting
+organization keep their own cards. The two former moderation links and
+Waiting Room Attendant now lead to Botify Guard. Show it once. Keep both
+PnP products distinct and link each WavePort tool to its own section.
+Products in private testing or without a published destination stay out.
 
-`primehosting.dev` is allowlisted as an **exact host** — `*.primehosting.dev` is
-not reachable.
+### Update the directory
 
-GIF Directory is an organization and discovery utility. There is no `other` or
-`more` category, and no `App page` placeholder copy remains.
+Check the published directory, product names, public artwork and redirects
+together. Change the view and trusted map in one review. Pin the reviewed
+keys, labels, artwork hashes and URLs in `tools/electron-security-smoke.js`.
+Use only bundled icons. Opening Explore must never fetch a remote catalog.
 
 ### Component structure
 
@@ -220,38 +226,25 @@ STYLEGUIDE palette rather than re-inventing colour:
 
 ### Breakpoints
 
-Content-driven, not round numbers. The Explore modal gets ~828×630 logical
-pixels at 100% scaling.
+The normal window is 520×600, with a 440×520 minimum. The body scrolls
+inside the dialog so the heading, status and close button stay reachable.
+Reopening the directory starts at the featured project. On compact
+screens the footer uses smaller side gaps so About, the other links, the
+version and the full disclosure can share a line at the default width.
 
-| Band | Condition | Organizations | Bots / Creative Tools |
-|---|---|---|---|
-| Wide | `min-width: 820px` | three equal columns | two columns each |
-| Standard | `720–819px` | two columns + full-width GIF Directory | two columns each |
-| Compact | `max-width: 719px` | one column | one column |
-
-820px is where an organization column stays wide enough to read. Pushing GIF
-Directory onto its own row below that width is deliberate: at the default width
-a fourth destination row would exceed the height budget.
-
-`max-height: 800px` switches the hero to a **centered horizontal group** — logo
-beside the name rather than above it. That is what buys the ~50px the three
-destination rows need. 1132 Fixer stays the largest, boldest, centered element;
-it just stops being dominant by consuming half the panel.
-
-Grid columns are `repeat(n, minmax(0, 1fr))`. A bare `1fr` floors at
-`min-content`, so one long description would widen its column and push the grid
-past the modal edge instead of wrapping inside its card.
+| Viewport width | Organizations and Community | Creative tools and music |
+|---|---|---|
+| Below 720 | One column | One column |
+| 720–819 | Two columns, final item spans the row | Two columns |
+| 820–1099 | Three columns | Two columns |
+| 1100 and up | Three columns | Four columns |
 
 ### One-screen acceptance contract
 
-At **828×630 at 100% scaling** the whole panel is visible at once: header, hero,
-directory heading, all three category rows, all eight destinations, complete
-bottom padding and modal border. No vertical scroll, no horizontal scroll, no
-clipping, and the last row clears the modal's bottom border by ≥14px.
-
-Smaller windows, 125% and 150% scaling scroll the **body** rather than clipping —
-the header and close control stay reachable, and no destination becomes
-unreachable.
+The resized 828×630 and 1280×900 views must show all 11 destinations
+without scrolling. Keep at least 14 pixels below the final row. At smaller
+sizes every card must remain reachable without horizontal scrolling.
+Measure the normal and minimum window sizes at 100%, 125%, 150% and 200%.
 
 ### Interaction and accessibility
 
@@ -267,17 +260,14 @@ unreachable.
 
 ### Asset mapping
 
-Sourced from the attachments on issue #185 and normalised to 256px RGBA
-(transparency preserved, aspect ratio preserved, `object-fit: contain`, no mask
-or `overflow: hidden` — the Make It GIF circle keeps its outer ring and the
-Prime Hosting hexagon keeps its points).
-
-| Source | Repository path | Packaged md5 |
-|---|---|---|
-| issue #185 attachment `ddbe632e…` (1254×1254) | `assets/explore/make-it-gif.png` | `1d962830…` |
-| issue #185 attachment `c09edba9…` (512×512) | `assets/explore/gif-directory.png` | `05c42c94…` |
-| issue #185 attachment `dfe552b5…` (1290×1500) | `assets/explore/prime-hosting.png` | `c7b6e8c7…` |
-| managed export `assets/logo-transparent.png` | Explore featured 1132 Fixer hero | listed in `.brand-assets.tsv` |
+Use the catalog's public icons for the network and products. The network
+uses the 256px emblem. The WavePort Sync and Player source images are
+`soundsync.png` and `soundsync-mini-player.png`, respectively. The separate
+PnP Directory Live mark has the word LIVE. Keep the hosting artwork supplied
+on #185, which matches the [hosting site](https://primehosting.dev/).
+All use `object-fit: contain`. The WavePort exports include extra transparent
+padding. Scale their artwork in place to match the other marks without
+clipping. Preserve aspect ratio and transparency.
 
 The Explore hero uses the managed full-logo export `assets/logo-transparent.png`.
 Do not introduce `assets/explore/fixer-hero.png` or any other derived copy.
@@ -289,20 +279,13 @@ is reserved for a genuinely missing or corrupt asset.
 
 ### Verification
 
-| Command | Result |
-|---|---|
-| `npm test` | exit 0 — 860+ assertions, 0 failures |
-| `node tools/explore-capture.js --out artifacts/explore` | exit 0 — 5 viewports, all layout assertions pass |
-| `node tools/explore-capture.js --root <extracted app.asar> …` | exit 0 — packaged files render identically |
-| `npx electron-builder --win dir --x64 --publish never` | exit 0 |
-| `node tools/explore-package-smoke.js` | exit 0 — all 8 icons byte-identical inside `app.asar`, case-exact |
-
-Acceptance captures: `artifacts/explore/` (worktree) and
-`artifacts/explore-packaged/` (rendered from the packaged app's own files).
-
-`01` default 828×630 · `02` wide 1280×900 · `03` standard 760×600 ·
-`04` 125% scaling · `05` 150% scaling · `06`/`07` keyboard focus ·
-`08`/`09` supplied-logo close-ups.
+1. Run `npm test` and `node tools/explore-capture.js --out artifacts/explore`.
+2. Build with `npx electron-builder --win dir --x64 --publish never`.
+3. Run `node tools/explore-package-smoke.js`. Require the packaged check to
+   pass for all 11 icons. A skip means there was no archive to check.
+4. Extract the archive and run `node tools/explore-capture.js` with
+   `--root <extracted-directory> --out artifacts/explore-packaged`.
+   Compare the screenshots, labels, focus, links and clipping checks.
 
 **Boundary:** captures are headless-Chromium renders of the real page files
 (worktree and packaged), with only `window.electronAPI` mocked. The packaged

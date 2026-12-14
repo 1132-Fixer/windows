@@ -2061,13 +2061,15 @@ document.getElementById('btnSupport').addEventListener('click', openFeedback);
 
 // ============================================================
 // Explore modal (directive 2026-08-23) — a destination CHOOSER only. The
-// renderer sends a fixed key ('fixer' | 'botify'); the main process owns
+// renderer sends a fixed catalog key; the main process owns
 // the key→URL map and the https allowlist, and the site opens in the
 // system browser — this window never navigates anywhere.
 // ============================================================
 const exploreOverlay = document.getElementById('exploreOverlay');
 const exploreStatus  = document.getElementById('exploreStatus');
 let releaseExploreTrap = null;
+// IPC may settle after a newer click or after the user closes the dialog.
+let exploreRequest = 0;
 
 // External-open indicator (16×16) and the generic fallback glyph for
 // destinations without a supplied logo (§33: simple web glyph — never a
@@ -2316,7 +2318,7 @@ function buildExplore() {
 
     // The group label is a real heading the section is labelled by, not
     // an aria-hidden decoration - a screen reader should be able to tell
-    // that GIF Directory sits under Organizations and not under Bots.
+    // which category each card belongs to.
     const labelId = 'exploreGroup-' + cat.id;
     section.setAttribute('aria-labelledby', labelId);
     const label = document.createElement('h3');
@@ -2341,9 +2343,7 @@ function buildExplore() {
 }
 buildExplore();
 
-// Explore is reached from the About dialog only. About steps aside while
-// the chooser is open and returns, with focus on the Explore control,
-// when it closes.
+// Explore opens from About. Closing it returns focus to the footer.
 let exploreOpener = null;
 function openExplore() {
   exploreOpener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
@@ -2351,6 +2351,7 @@ function openExplore() {
   exploreStatus.className = 'fb-status';
   hideAbout();
   exploreOverlay.classList.add('show');
+  document.getElementById('exploreBody').scrollTop = 0;
   // installFocusTrap moves focus in and restores it to the opener
   // (the Explore button) on release.
   releaseExploreTrap = installFocusTrap(exploreOverlay);
@@ -2358,6 +2359,7 @@ function openExplore() {
 // Closing Explore closes everything: About does not come back (operator
 // request 2026-09-05). Focus returns to the About control in the footer.
 function closeExplore() {
+  exploreRequest++;
   exploreOverlay.classList.remove('show');
   if (aboutOverlay) aboutOverlay.hidden = true;
   if (releaseExploreTrap) { releaseExploreTrap(); releaseExploreTrap = null; }
@@ -2369,12 +2371,15 @@ function closeExplore() {
 }
 
 async function openExploreDestination(key) {
+  const request = ++exploreRequest;
+  exploreStatus.textContent = '';
   exploreStatus.className = 'fb-status';
   let ok = false;
   try {
     const r = await window.electronAPI.openExploreDestination(key);
     ok = !!(r && r.success);
   } catch (_) { /* rejected key or IPC failure — reported below */ }
+  if (request !== exploreRequest) return;
   exploreStatus.textContent = ok ? EXPLORE_COPY.OPENED : EXPLORE_COPY.FAILED;
   exploreStatus.classList.add(ok ? 'ok' : 'err');
 }
