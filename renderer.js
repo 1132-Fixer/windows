@@ -1174,7 +1174,7 @@ async function runFix() {
   try {
     repairTiming = startRepairTiming();
     const result = await window.electronAPI.runFix();
-    repairTiming.stage('receipt');
+    repairTiming.stage('result');
 
     addEmptyLine();
     if (result && result.success) {
@@ -1844,6 +1844,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   api.onFixLog(({ line, kind }) => {
     repairTiming?.mark(line);
+    if (isRunning && kind === 'header' && line.startsWith('[V] ')) advanceStageTo('receipt');
     const cls = kind === 'err' ? 'failed'
       : kind === 'header'  ? 'header'
       : kind === 'success' ? 'success'

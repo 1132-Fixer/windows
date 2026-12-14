@@ -82,6 +82,8 @@ async function check(name, test) {
 }
 
 async function main() {
+  await check('privacy.local-machine-account', async () =>
+    !(await report({ stage: 'HOST-FIXTURE\\Other Person' })).includes('Other Person'));
   await check('privacy.domain-account', async () => !(await report({ logTail: 'DOMAIN\\private-user' })).includes('private-user'));
   await check('privacy.domain-multiword-unicode', async () => {
     const md = await report({ logTail: 'ORG\\First Private\n組織\\用戶 Private' });

@@ -89,6 +89,8 @@ check(messages.WIZARD.FAIL_TITLE === "Couldn't complete the fix", 'failure title
   now = 2250;
   const stats = timer.finish();
   check(stats.stageMs.prep === 1000 && stats.stageMs.verify === 1250, 'record stage changes separately from log traffic');
+  check(renderer.includes("line.startsWith('[V] ')) advanceStageTo('receipt')") &&
+    renderer.includes("repairTiming.stage('result')"), 'separate final verification from post-repair actions');
   check(stats.headersMs[2] === 1000 && stats.gapsOver1s === 1 && stats.maxLogGapMs === 1250 &&
     stats.totalMs === 2250 && !JSON.stringify(stats).includes('private'), 'repair timing counts final silence without log content');
   check(disconnected && stats.tasksOver50ms === 2 && stats.tasksOver250ms === 1, 'long task counts and observer cleanup');
