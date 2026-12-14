@@ -223,8 +223,7 @@ function setStageTracker(active) {
 
 function setStageState(stage, state) {
   const el = stageTracker.querySelector(`.stage-pill[data-stage="${stage}"]`);
-  if (el) el.setAttribute('data-state', state);
-  updateFixProgress();
+  if (el && el.getAttribute('data-state') !== state) el.setAttribute('data-state', state);
 }
 
 // Thin repair progress bar (§19) — derived from the stage states, so it
@@ -247,6 +246,7 @@ function updateFixProgress() {
 function resetStages() {
   STAGE_ORDER.forEach(s => setStageState(s, 'pending'));
   lastStageLabel = '';
+  updateFixProgress();
 }
 
 function advanceStageTo(stage) {
@@ -261,6 +261,7 @@ function advanceStageTo(stage) {
       setStageState(s, 'done');
     }
   }
+  updateFixProgress();
 }
 
 function finalizeStages(outcome) {
@@ -276,6 +277,7 @@ function finalizeStages(outcome) {
   // Mark receipt stage explicitly to outcome.
   setStageState('receipt', outcome === 'fail' ? 'fail' : (outcome === 'warn' ? 'warn' : 'done'));
   lastStageLabel = STAGE_LABEL.receipt;
+  updateFixProgress();
 }
 
 // ============================================================
@@ -1094,6 +1096,44 @@ function onFixButtonClick() {
 // ============================================================
 // Run Fix flow
 // ============================================================
+// Measure what reached this renderer. Never retain log text, task sources or identities.
+let repairTiming = null;
+function startRepairTiming() {
+  const started = performance.now();
+  let previous = started;
+  const stats = { headersMs: {}, maxLogGapMs: 0, gapsOver1s: 0, tasksOver50ms: null, maxTaskMs: null, tasksOver250ms: null };
+  function mark(line) {
+    const now = performance.now();
+    const gap = now - previous;
+    stats.maxLogGapMs = Math.max(stats.maxLogGapMs, Math.round(gap));
+    if (gap > 1000) stats.gapsOver1s++;
+    previous = now;
+    const header = /^\[([0-8])\/8\]/.exec(line);
+    if (header) stats.headersMs[header[1]] ??= Math.round(now - started);
+  }
+  function collect(entries) {
+    for (const entry of entries) {
+      if (entry.duration > 50) stats.tasksOver50ms++;
+      if (entry.duration > 250) stats.tasksOver250ms++;
+      stats.maxTaskMs = Math.max(stats.maxTaskMs, Math.round(entry.duration));
+    }
+  }
+  let observer;
+  if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes.includes('longtask')) {
+    observer = new PerformanceObserver(list => collect(list.getEntries()));
+    observer.observe({ type: 'longtask' });
+    stats.tasksOver50ms = stats.maxTaskMs = stats.tasksOver250ms = 0;
+  }
+  return { mark, finish() {
+    mark('');
+    if (observer) {
+      collect(observer.takeRecords());
+      observer.disconnect();
+    }
+    return { ...stats, totalMs: Math.round(previous - started) };
+  } };
+}
+
 async function runFix() {
   if (isRunning) return;
 
@@ -1120,6 +1160,7 @@ async function runFix() {
   addEmptyLine();
 
   try {
+    repairTiming = startRepairTiming();
     const result = await window.electronAPI.runFix();
 
     addEmptyLine();
@@ -1243,6 +1284,10 @@ async function runFix() {
     // Always release the run lock — the outcome branches above own the
     // action-area state.
     isRunning = false;
+    if (repairTiming) {
+      addFileItem('Repair timing ' + JSON.stringify(repairTiming.finish()));
+      repairTiming = null;
+    }
   }
 }
 
@@ -1785,6 +1830,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   });
 
   api.onFixLog(({ line, kind }) => {
+    repairTiming?.mark(line);
     const cls = kind === 'err' ? 'failed'
       : kind === 'header'  ? 'header'
       : kind === 'success' ? 'success'
