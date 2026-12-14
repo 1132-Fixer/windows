@@ -5707,8 +5707,8 @@ ipcMain.handle('support-report', async (_event, context = {}) => {
     // The log can include other profiles, network shares and error URLs.
     out = out.replace(/\b(?:https?|ftp):\/\/[^\s]+/gi, '<url>')
       .replace(/(?:authorization|bearer|password|passwd|token|api[_-]?key|secret)\b["']?[ \t]*(?:[:=]|[ \t])[^\r\n]*/gi, '<credential>')
-      .replace(/\S*@\S*/g, '<email>')
-      .replace(/(?<![\w\\:])[\w.-]+\\[\w.$-]+/gu, '<account>')
+      .replace(/\S+/g, word => word.includes('@') ? '<email>' : word)
+      .replace(/(?<![\p{L}\p{N}_.\\:-])[\p{L}\p{N}_.-]+\\[^\r\n]*/gu, '<account>')
       .replace(/(?:[a-z]:[\\/]|\\\\)[^\r\n]*/gi, path => {
         // Preserve only known redaction markers, never a share or path suffix.
         const label = /^C:\\Users\\<you>/i.test(path) ? 'C:\\Users\\<you>' : '<path>';

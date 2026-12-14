@@ -251,6 +251,7 @@ function resetStages() {
 
 function advanceStageTo(stage) {
   if (!stage) return;
+  if (repairTiming) repairTiming.stage(stage);
   let reached = false;
   for (const s of STAGE_ORDER) {
     if (s === stage) {
@@ -1119,18 +1120,29 @@ function startRepairTiming() {
     }
   }
   let observer;
-  if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes.includes('longtask')) {
+  if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
     observer = new PerformanceObserver(list => collect(list.getEntries()));
     observer.observe({ type: 'longtask' });
     stats.tasksOver50ms = stats.maxTaskMs = stats.tasksOver250ms = 0;
   }
-  return { mark, finish() {
+  let stageStart = started;
+  let current = 'prep';
+  const stageMs = {};
+  function stage(next) {
+    if (next === current) return;
+    const now = performance.now();
+    stageMs[current] = (stageMs[current] || 0) + Math.round(now - stageStart);
+    current = next;
+    stageStart = now;
+  }
+  return { mark, stage, finish() {
+    stage(null);
     mark('');
     if (observer) {
       collect(observer.takeRecords());
       observer.disconnect();
     }
-    return { ...stats, totalMs: Math.round(previous - started) };
+    return { ...stats, stageMs, totalMs: Math.round(previous - started) };
   } };
 }
 
@@ -1162,6 +1174,7 @@ async function runFix() {
   try {
     repairTiming = startRepairTiming();
     const result = await window.electronAPI.runFix();
+    repairTiming.stage('receipt');
 
     addEmptyLine();
     if (result && result.success) {
