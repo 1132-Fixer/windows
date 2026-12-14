@@ -314,7 +314,8 @@ still govern macOS, the Chrome extension and the website.
 | Surface | `surface` `#172235`, `surface-2` `#1D2A3F` | `--panel`, `--panel-2` | recorded |
 | Modal surface | `surface-2` (one navy theme, no plum tier) | `--panel-3` `#1D2A3F` | recorded |
 | Hover / pressed fill | `surface-hover` `#243550`, `surface-pressed` `#293D5B` | `--surface-hover`, `--surface-pressed` | recorded |
-| Primary / hover / pressed | `primary` `#337FDB`, `primary-hover` `#3B8AE8`, `primary-pressed` `#286BC2` | `--accent`, `--accent-2`, `--accent-pressed` | recorded |
+| Primary / hover / pressed | `primary` `#2676D8`, `primary-hover` `#196FD6`, `primary-pressed` `#286BC2` | `--accent`, `--accent-2`, `--accent-pressed` | recorded |
+| Accent text | `primary-text` `#679FE4` | `--accent-text` | recorded |
 | Focus ring | `focus` `#71AFFF`, 2px ring on a 2px `background` gap | `--focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus)` | recorded |
 | Success / warning / error | `#2BC66D` / `#F3B84A` / `#F05D67` | `--success` / `--warning` / `--danger` | recorded |
 | Text primary / secondary / muted | `#F5F7FB` / `#A8B5C7` / `#7F8DA1` | `--text` / `--muted` / `--dim` | recorded |
@@ -398,7 +399,7 @@ block in `index.html`, recorded in the design system as the Windows overlay
   hover `--accent-2`, pressed `--accent-pressed`, disabled 50 %, ring
   `--focus-ring` (explicit `.btn-primary:focus-visible` — the box-shadow reset
   used to beat it).
-- Repair option: `inline-flex`, 18px checkbox with `accent-color: --accent`,
+- Repair option: `inline-flex`, 18px checkbox with `accent-color: --accent-text`,
   label 14/20/500 `--text`; the whole label is the target; `:focus-within`
   shows the ring.
 - Tertiary `View details`: `.btn-quiet.btn-disclosure` — 13/600 `--muted`,
@@ -408,7 +409,7 @@ block in `index.html`, recorded in the design system as the Windows overlay
 - Footer: `min-height: 48px` (`--footer-h`), `--panel` surface,
   `border-top: 1px solid --border`, padding `--s-1 --s-4`. Left group (`--s-2` gap): version 12/600 `--muted` + the exact
   independence line 12/16 `--muted` (contrast raised from `--dim`). Right group:
-  Support · Feedback · About as `.footer-link` (12/600, 32px, hover fill,
+  Support · Feedback · About as `.footer-link` (12/600, 44px minimum target, hover fill,
   pressed, ring). The line stays on one row at 520px and may wrap to two rows
   only below 480px; it never clips.
   Footer links use 4px horizontal padding and a 4px inter-link gap, with 8px

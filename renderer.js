@@ -52,6 +52,7 @@ const WIZ_PANES = {
 
 let paneRevision = 0;
 function setWizardPane(name) {
+  cancelExploreOffer();
   paneRevision++;
   for (const [key, el] of Object.entries(WIZ_PANES)) {
     el.classList.toggle('active', key === name);
@@ -1137,7 +1138,7 @@ async function runFix() {
       } else if (warnings.length) {
         addFileItem(verdict.header, 'header');
         finalizeStages('warn');
-        setStatus('warn', 'Fixed (warnings)');
+        setStatus(Number.isSafeInteger(result.verifiedRepairId) && result.verifiedRepairId > 0 ? 'done' : 'warn', 'Fixed (warnings)');
       } else {
         addFileItem(verdict.header, 'header');
         finalizeStages('ok');
@@ -1212,7 +1213,7 @@ async function runFix() {
         showNoticePane('ok', WIZARD.SUCCESS_TITLE, WIZARD.SUCCESS_SUB);
       }
       setActions(outcomeActions);
-      if (!partial && !shortcutFailed) offerExplore(result);
+      if (!partial) offerExplore(result);
     } else {
       const res = result || {};
       addFileItem(`FIX FAILED: ${friendlyError(res.error)}`, 'failed');
@@ -2350,33 +2351,66 @@ buildExplore();
 // Only runFix can submit a new result. Painting, focus and restored state
 // never submit one. The compact shell paints Complete on its own frame.
 let lastExploreRepair = 0;
+let pendingExplore = null;
+function cancelExploreOffer() {
+  if (pendingExplore) pendingExplore();
+}
+
 function offerExplore(result) {
   const id = result.verifiedRepairId;
   if (!Number.isSafeInteger(id) || id <= lastExploreRepair) return;
+  cancelExploreOffer();
   lastExploreRepair = id;
   if (result.success !== true || result.partial !== false || result.cancelled ||
-      result.cancelTooLate || result.restored || result.warnings?.length ||
+      result.cancelTooLate || result.restored || !advisoryWarnings(result.warnings ?? []) ||
       result.receipt?.zoomRelaunch !== 'confirmed') return;
   const revision = paneRevision;
-  const manualRequest = exploreRequest;
-  const current = () => revision === paneRevision && id === lastExploreRepair &&
-    manualRequest === exploreRequest && !isRunning && !detailsOpen() &&
-    document.documentElement.dataset.fixOutcome === 'success' &&
+  const ready = () => !isRunning && !detailsOpen() && !document.hidden && document.hasFocus() &&
+    document.body.dataset.compactState === 'success' && !launchBtn.hidden && !launchBtn.disabled &&
+    launchBtn.getClientRects().length > 0 &&
     !document.querySelector('.fb-overlay.show, .fix-confirm-overlay:not([hidden]), .compact-exit-overlay:not([hidden])');
-  // Let the shell observer schedule its frame, then leave a full frame
-  // between observing Complete and showing the in-app dialog.
-  queueMicrotask(() => requestAnimationFrame(() => {
-    if (!current() || document.body.dataset.compactState !== 'success') return;
-    requestAnimationFrame(() => {
-      if (!current() || document.body.dataset.compactState !== 'success' || launchBtn.hidden) return;
-      launchBtn.focus();
-      openExplore();
-    });
-  }));
+  let frame = null;
+  let painted = false;
+  const observer = new MutationObserver(schedule);
+  function stop() {
+    observer.disconnect();
+    window.removeEventListener('focus', schedule);
+    window.removeEventListener('blur', schedule);
+    document.removeEventListener('visibilitychange', schedule);
+    if (frame !== null) cancelAnimationFrame(frame);
+    pendingExplore = null;
+  }
+  function schedule() {
+    if (pendingExplore !== stop) return;
+    if (!ready()) painted = false;
+    if (frame === null) frame = requestAnimationFrame(check);
+  }
+  function check() {
+    frame = null;
+    if (pendingExplore !== stop) return;
+    if (revision !== paneRevision || document.documentElement.dataset.fixOutcome !== 'success') return stop();
+    if (!ready()) { painted = false; return; }
+    if (!painted) {
+      painted = true;
+      frame = requestAnimationFrame(check);
+      return;
+    }
+    stop();
+    launchBtn.focus();
+    openExplore();
+  }
+  pendingExplore = stop;
+  observer.observe(document.body, { subtree: true, attributes: true,
+    attributeFilter: ['class', 'hidden', 'disabled', 'data-view', 'data-compact-state'] });
+  window.addEventListener('focus', schedule);
+  window.addEventListener('blur', schedule);
+  document.addEventListener('visibilitychange', schedule);
+  schedule();
 }
 
 let exploreOpener = null;
 function openExplore() {
+  cancelExploreOffer();
   exploreOpener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
   exploreStatus.textContent = '';
   exploreStatus.className = 'fb-status';
@@ -2386,6 +2420,7 @@ function openExplore() {
   // installFocusTrap moves focus in and restores it to the opener
   // (the Explore button) on release.
   releaseExploreTrap = installFocusTrap(exploreOverlay);
+  document.getElementById('exploreClose').focus();
 }
 // Closing Explore closes everything: About does not come back (operator
 // request 2026-09-05). Focus returns to the About control in the footer.

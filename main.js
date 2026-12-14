@@ -26,7 +26,7 @@ const shortcutOwnership = require('./src/main/shortcut-ownership');
 const { checkOperatorIdentity } = require('./src/main/operator-identity');
 const { buildHelperSettingsScript } = require('./src/main/helper-settings');
 const { buildHelperSettingsLaunchScript } = require('./src/main/helper-settings-launch');
-const { computeRunVerdict, deletionOutcome, consentOutcome, verifiedForExplore } = require('./run-verdict');
+const { computeRunVerdict, deletionOutcome, consentOutcome, verifiedForExplore, verifiedZoomResult } = require('./run-verdict');
 const { checkProfileServiceHealth } = require('./src/main/profile-service-health');
 const { PROFILE_UNLOADED_GUARD, checkHelperProfileIdle } = require('./src/main/helper-profile-idle');
 
@@ -4642,7 +4642,8 @@ async function runFixFlow(event) {
   `, { timeoutMs: 30000 });
 
   const vout = verify.stdout || '';
-  const vprobeFailed = verify.timedOut || !/VERIFY_/.test(vout);
+  const zoomVerified = verifiedZoomResult(verify);
+  const vprobeFailed = zoomVerified === null;
   const vget = (k) => {
     const m = new RegExp('^' + k + '=(.*)$', 'm').exec(vout);
     return m ? m[1].trim() : '';
@@ -4691,13 +4692,13 @@ async function runFixFlow(event) {
   }
 
   // Zoom-under-user1 relaunch confirmation.
-  if (vget('VERIFY_ZOOM_USER1') === 'YES') {
+  if (zoomVerified === true) {
     send(`  Confirmed: Zoom.exe is running as ${FIX_USER}.`, 'out');
     step('relaunch', `Restart Zoom as ${FIX_USER}`, 'ok', '');
     receipt.zoomRelaunch = 'confirmed';
   } else if (vprobeFailed) {
-    step('relaunch', `Restart Zoom as ${FIX_USER}`, 'warn', 'could not confirm the relaunch — the verification probe did not finish');
-    warnings.push({ code: 'verify_probe_failed', message: 'The final verification probe did not finish; the receipt reflects what each step reported at the time.' });
+    step('relaunch', `Restart Zoom as ${FIX_USER}`, 'fail', 'could not confirm the relaunch');
+    warnings.push({ code: 'verify_probe_failed', message: 'The final check could not confirm that Zoom restarted. Review the details before trying again.' });
     receipt.zoomRelaunch = 'unverified';
   } else {
     send(`  WARNING: Zoom.exe is not running as ${FIX_USER} after the relaunch.`, 'err');

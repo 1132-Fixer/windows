@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('node:vm');
-const { readyPaneFor } = require('../messages');
+const { readyPaneFor, WIZARD } = require('../messages');
 const { compactStageView } = require('../src/preload/compact-shell');
 
 const ROOT = path.join(__dirname, '..');
@@ -54,9 +54,11 @@ for (const text of [
     createElement: element, getElementById: byId, querySelector: element
   };
   let notifyMutation;
+  let drained = 0;
   class FixtureObserver {
     constructor(callback) { notifyMutation = callback; }
     observe() {}
+    takeRecords() { drained++; return []; }
   }
   const context = {
     module: { exports: {} }, document, MutationObserver: FixtureObserver, console,
@@ -64,6 +66,17 @@ for (const text of [
   };
   vm.runInNewContext(shell, context);
   context.module.exports.installCompactShell();
+  byId('wizResult').classList.contains = () => false;
+  byId('wizNotice').classList.contains = name => name === 'active';
+  byId('statusBadge').getAttribute = () => 'done';
+  byId('wizNoticeSub').textContent = WIZARD.WARNINGS_SUB;
+  notifyMutation();
+  check(document.body.dataset.compactState === 'success' && !byId('launchBtn').hidden &&
+    byId('wizNoticeSub').textContent === WIZARD.WARNINGS_SUB, 'Complete keeps verified repair advisories before Explore');
+  check(drained === 1, 'Complete consumes its own mutation records before the next frame');
+  byId('wizNotice').classList.contains = () => false;
+  byId('wizResult').classList.contains = name => name === 'active';
+  byId('fixBtn').hidden = false;
   for (const legacyAdmin of [false, true, false]) {
     const pane = readyPaneFor(legacyAdmin);
     byId('wizResultTitle').textContent = pane.title;
