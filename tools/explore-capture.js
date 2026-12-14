@@ -53,19 +53,13 @@ const outIdx = args.indexOf('--out');
 const OUT = path.resolve(outIdx >= 0 ? args[outIdx + 1] : 'artifacts/explore');
 fs.mkdirSync(OUT, { recursive: true });
 
-// The real host window is 900x700 (min 720x640) — every viewport below is
-// a size the application can actually be at, not a hypothetical.
-// Windows display scaling shrinks the CSS viewport - it does not merely
-// raise the device pixel ratio - so 125% on a 900x700 window is a 720x560
-// CSS viewport at DPR 1.25. Emulating it as DPR alone would render the
-// identical layout at higher resolution and prove nothing about clipping.
-// 828x630 is the REAL Explore modal viewport at 100% scaling - the 900x700
-// window minus its chrome - and it is the size the one-screen acceptance
-// contract is written against. Windows display scaling shrinks that CSS
-// viewport rather than merely raising the device pixel ratio, so 125% is a
-// 662x504 viewport at DPR 1.25. Emulating scaling as DPR alone would render
-// the identical layout at higher resolution and prove nothing about clipping.
+// Electron sizes the compact window in logical pixels. Cover each real
+// window at each DPR as well as the earlier resized regression cases.
 const VIEWPORTS = [
+  ...[1, 1.25, 1.5, 2].flatMap(scale => [
+    { name: `compact-520x600-${scale * 100}pct`, width: 520, height: 600, scale, band: 'compact' },
+    { name: `minimum-440x520-${scale * 100}pct`, width: 440, height: 520, scale, band: 'compact' },
+  ]),
   { name: '01-default-828x630',  width: 828,  height: 630, scale: 1,    band: 'wide'     },
   { name: '02-wide-1280x900',    width: 1280, height: 900, scale: 1,    band: 'wide'     },
   { name: '03-standard-760x600', width: 760,  height: 600, scale: 1,    band: 'standard' },
@@ -74,7 +68,7 @@ const VIEWPORTS = [
 ];
 
 // Scrolling the panel body is correct on a small or scaled viewport and
-// wrong at the default size - that is the whole point of the requirement.
+// wrong at the two large sizes - that is the whole point of the requirement.
 const MUST_NOT_SCROLL = new Set(['01-default-828x630', '02-wide-1280x900']);
 
 const OPENED = [];   // destination ids the mocked IPC was asked to open
@@ -95,7 +89,15 @@ const OPENED = [];   // destination ids the mocked IPC was asked to open
       window.electronAPI = new Proxy({}, {
         get: (_t, prop) => {
           if (prop === 'openExploreDestination') {
-            return async (key) => { window.__opened.push(String(key)); return { success: true }; };
+            return async (key) => {
+              if (window.__deferExplore) {
+                window.__deferExplore = false;
+                return new Promise(resolve => { window.__finishOpen = () => resolve({ success: true }); });
+              }
+              if (window.__rejectExplore) throw new Error('simulated external open failure');
+              window.__opened.push(String(key));
+              return { success: true };
+            };
           }
           if (prop === 'onLog' || prop === 'onProgress' || prop === 'onScanResult') return () => {};
           return async () => ({ success: true });
@@ -108,10 +110,11 @@ const OPENED = [];   // destination ids the mocked IPC was asked to open
     await page.click('#aboutBtn');
     await page.click('#btnExplore');
     await page.waitForSelector('#exploreOverlay.show .explore-hero', { timeout: 5000 });
-    await page.waitForTimeout(250);   // let lazy images settle
+    await page.evaluate(() => Promise.all(Array.from(document.querySelectorAll('#exploreBody img'), img => img.decode())));
 
+    await page.mouse.move(0, 0);
     const card = await page.$('#exploreOverlay .explore-card');
-    await card.screenshot({ path: path.join(OUT, vp.name + '.png') });
+    await card.screenshot({ animations: 'disabled', path: path.join(OUT, vp.name + '.png') });
 
     // ---- assertions on the rendered DOM --------------------------------
     const m = await page.evaluate(() => {
@@ -133,14 +136,15 @@ const OPENED = [];   // destination ids the mocked IPC was asked to open
         cardNameSize: cards.length ? parseFloat(getComputedStyle(cards[0].querySelector('.explore-name')).fontSize) : 0,
         groups: qa('#exploreBody .explore-group').map(e => e.textContent),
         orgBoxes: qa('.explore-grid-organizations .explore-choice').map(box),
-        botBoxes: qa('.explore-grid-bots .explore-choice').map(box),
-        creativeBoxes: qa('.explore-grid-creative-tools .explore-choice').map(box),
+        communityBoxes: qa('.explore-grid-community .explore-choice').map(box),
+        mediaBoxes: qa('.explore-grid-media .explore-choice').map(box),
         cardBoxes: cards.map(box),
         icons: qa('#exploreBody .explore-choice img, .explore-hero-logo img').map(i => ({ src: i.getAttribute('src'), w: i.naturalWidth, h: i.naturalHeight })),
         fallbacks: qa('#exploreBody .explore-logo.fallback').length,
         globalDisclosure: !!q('#exploreDisclosure'),
         bodyScrolls: (() => { const b = q('#exploreBody'); return b.scrollHeight > b.clientHeight + 1; })(),
-        docHScroll: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+        docHScroll: [document.documentElement, q('.explore-card'), q('#exploreBody'), ...cards,
+          ...qa('.explore-name, .explore-desc')].some(el => el.scrollWidth > el.clientWidth + 1),
         cardH: box(q('.explore-card')).h,
         cardBox: box(q('.explore-card')),
         bodyBox: box(q('#exploreBody')),
@@ -157,10 +161,10 @@ const OPENED = [];   // destination ids the mocked IPC was asked to open
     });
 
     const fail = (msg) => failures.push(`[${vp.name}] ${msg}`);
-    const EXPECT_ORDER = ['fixer', 'botify', 'primeHosting', 'gifDirectory', 'kickbot', 'modbot', 'emojiGenerator', 'makeItGif'];
+    const EXPECT_ORDER = ['fixer', 'botify', 'primeHosting', 'gifDirectory', 'guard', 'pnpDirectory', 'pnpLive', 'emojiGenerator', 'makeItGif', 'waveportSync', 'waveportPlayer'];
 
     if (JSON.stringify(m.order) !== JSON.stringify(EXPECT_ORDER)) fail(`order ${JSON.stringify(m.order)}`);
-    const guard = await page.locator('[data-explore="modbot"]').innerText();
+    const guard = await page.locator('[data-explore="guard"]').innerText();
     if (!guard.includes('Botify Guard') || guard.includes('BotifyModBot')) fail(`Guard marketing name "${guard}"`);
     if (m.heroName !== '1132 Fixer') fail(`hero name "${m.heroName}"`);
     if (m.heroDesc !== 'Project website') fail(`hero desc "${m.heroDesc}"`);
@@ -184,7 +188,7 @@ const OPENED = [];   // destination ids the mocked IPC was asked to open
       if (!i.w || !i.h) fail(`image failed to load: ${i.src}`);
     }
 
-    const expectGroups = ['ORGANIZATIONS & SERVICES', 'BOTS', 'CREATIVE TOOLS'];
+    const expectGroups = ['ORGANIZATIONS & SERVICES', 'COMMUNITY', 'CREATIVE TOOLS & MUSIC'];
     if (JSON.stringify(m.groups) !== JSON.stringify(expectGroups)) fail(`groups ${JSON.stringify(m.groups)}`);
 
     // equal columns within each row
@@ -200,13 +204,15 @@ const OPENED = [];   // destination ids the mocked IPC was asked to open
       return rows;
     };
     eqW(m.orgBoxes, 'organizations');
-    eqW(m.botBoxes, 'bots');
-    eqW(m.creativeBoxes, 'creative-tools');
+    eqW(m.communityBoxes, 'community');
+    eqW(m.mediaBoxes, 'media');
 
-    // layout-band expectations. The wide band starts at 880px because
-    // that is where an organization column stays wide enough to read -
-    // a content-driven breakpoint, not a round number.
+    // Check the number of rows in each section.
     const colsOf = (boxes) => new Set(boxes.map(b => b.y)).size;
+    if (m.icons.length !== EXPECT_ORDER.length) fail('missing product icon');
+    if (colsOf(m.communityBoxes) !== colsOf(m.orgBoxes)) fail('community layout differs from organizations');
+    const mediaRows = vp.width >= 1100 ? 1 : vp.band === 'compact' ? 4 : 2;
+    if (colsOf(m.mediaBoxes) !== mediaRows) fail('incorrect media layout');
     if (vp.band === 'wide') {
       if (colsOf(m.orgBoxes) !== 1) fail(`wide: organizations should be one 3-column row, got ${colsOf(m.orgBoxes)} rows`);
     } else if (vp.band === 'standard') {
@@ -233,8 +239,8 @@ const OPENED = [];   // destination ids the mocked IPC was asked to open
       // The last row must clear the bottom padding, not merely touch it.
       const gap = (m.cardBox.y + m.cardBox.h) - m.lastRowBottom;
       if (gap < 14) fail(`last row ends ${gap}px above the modal bottom border, contract requires >= 14px`);
-      if (m.cardBoxes.length !== 7) fail(`${m.cardBoxes.length} secondary cards rendered, expected 7`);
-      if (m.order.length !== 8) fail(`${m.order.length} destinations rendered, expected 8`);
+      if (m.cardBoxes.length !== 10) fail(`${m.cardBoxes.length} secondary cards rendered, expected 10`);
+      if (m.order.length !== 11) fail(`${m.order.length} destinations rendered, expected 11`);
     }
     // Never hide required content behind an overflow rule, at any size.
     if (m.hiddenOverflow.length) fail(`content clipped by overflow:hidden on ${m.hiddenOverflow.join(', ')}`);
@@ -260,13 +266,32 @@ const OPENED = [];   // destination ids the mocked IPC was asked to open
     if (ring.style === 'none' || ring.width < 1) fail(`focus outline is ${ring.style} ${ring.width}px on ${ring.tag}`);
     if (ring.clipped) fail(`focus ring clipped by the dialog on ${ring.tag}`);
 
-    // click-once proof, on the hero button and on one secondary card
-    await page.click('.explore-visit');
-    await page.click('.explore-choice[data-explore="primeHosting"]');
-    const opened = await page.evaluate(() => window.__opened);
-    if (JSON.stringify(opened) !== JSON.stringify(['fixer', 'primeHosting'])) {
-      fail(`click launches ${JSON.stringify(opened)} — expected exactly ["fixer","primeHosting"]`);
+    // Every card is reachable by keyboard, including below the fold.
+    for (const key of EXPECT_ORDER) {
+      if (key !== 'fixer') await page.keyboard.press('Tab');
+      const focused = await page.evaluate(() => {
+        const el = document.activeElement;
+        const r = el.getBoundingClientRect();
+        const body = document.getElementById('exploreBody').getBoundingClientRect();
+        return { key: el.dataset.explore, visible: r.top >= body.top - 1 && r.bottom <= body.bottom + 1 };
+      });
+      if (focused.key !== key || !focused.visible) fail(`Tab to ${key}: ${JSON.stringify(focused)}`);
     }
+    await page.keyboard.press('Tab');
+    if (await page.evaluate(() => document.activeElement.id) !== 'exploreClose') fail('Tab escaped the dialog');
+    for (const key of EXPECT_ORDER) {
+      const button = page.locator(`[data-explore="${key}"]`);
+      const item = messages.EXPLORE_VIEW.find(d => d.id === key);
+      if (await button.getAttribute('aria-label') !== `Open ${item.name} in your default browser`) fail(`label for ${key}`);
+      await button.click();
+    }
+    const opened = await page.evaluate(() => window.__opened);
+    if (JSON.stringify(opened) !== JSON.stringify(EXPECT_ORDER)) fail(`unexpected IPC calls ${JSON.stringify(opened)}`);
+    if (await page.textContent('#exploreStatus') !== messages.EXPLORE_COPY.OPENED) fail('missing success status');
+
+    // An in-flight result must never leak into a reopened dialog.
+    await page.evaluate(() => { window.__deferExplore = true; });
+    await page.click('[data-explore="waveportPlayer"]');
 
     // Escape closes and focus returns to the trigger
     await page.keyboard.press('Escape');
@@ -277,12 +302,29 @@ const OPENED = [];   // destination ids the mocked IPC was asked to open
     if (closed.shown) fail('Escape did not close the panel');
     if (closed.focus !== 'aboutBtn') fail(`focus returned to "${closed.focus}", expected aboutBtn`);
 
+    await page.click('#aboutBtn');
+    await page.click('#btnExplore');
+    if (await page.evaluate(() => document.getElementById('exploreBody').scrollTop !== 0 ||
+      document.getElementById('exploreStatus').textContent !== '')) fail('reopening retained scroll or stale status');
+    await page.evaluate(() => window.__finishOpen());
+    if (await page.textContent('#exploreStatus')) fail('previous dialog reported a stale result');
+    // Within one open dialog the most recent choice owns the status.
+    await page.evaluate(() => { window.__deferExplore = true; });
+    await page.click('[data-explore="botify"]');
+    await page.evaluate(() => { window.__rejectExplore = true; });
+    await page.click('.explore-visit');
+    if (await page.textContent('#exploreStatus') !== messages.EXPLORE_COPY.FAILED) fail('missing failure status');
+    await page.evaluate(() => window.__finishOpen());
+    if (await page.textContent('#exploreStatus') !== messages.EXPLORE_COPY.FAILED) fail('stale success replaced a newer failure');
+    await page.click('#exploreClose');
+    if (await page.evaluate(() => document.activeElement.id) !== 'aboutBtn') fail('close button lost focus');
+
     console.log(`${vp.name.padEnd(22)} card ${m.cardH}px / viewport ${m.viewportH}px  bodyScrolls=${m.bodyScrolls}  orgRows=${colsOf(m.orgBoxes)}`);
     OPENED.push({ vp: vp.name, opened });
     await ctx.close();
   }
 
-  // keyboard-focus capture, on the default viewport
+  // Keyboard focus in a resized window
   const ctx = await browser.newContext({ viewport: { width: 900, height: 700 } });
   const page = await ctx.newPage();
   await page.addInitScript(() => {
@@ -292,17 +334,19 @@ const OPENED = [];   // destination ids the mocked IPC was asked to open
   await page.click('#aboutBtn');
   await page.click('#btnExplore');
   await page.waitForSelector('#exploreOverlay.show .explore-hero');
-  await page.focus('.explore-visit');
-  await page.evaluate(() => document.querySelector('.explore-visit').classList.add('focus-visible'));
-  await (await page.$('#exploreOverlay .explore-card')).screenshot({ path: path.join(OUT, '06-focus-visit-project.png') });
-  await page.focus('.explore-choice[data-explore="gifDirectory"]');
-  await (await page.$('#exploreOverlay .explore-card')).screenshot({ path: path.join(OUT, '07-focus-secondary-card.png') });
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => Promise.all(Array.from(document.querySelectorAll('#exploreBody img'), img => img.decode())));
+  await page.focus('#exploreClose');
+  await page.keyboard.press('Tab');
+  await (await page.$('#exploreOverlay .explore-card')).screenshot({ animations: 'disabled', path: path.join(OUT, '06-focus-visit-project.png') });
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+  await (await page.$('#exploreOverlay .explore-card')).screenshot({ animations: 'disabled', path: path.join(OUT, '07-focus-secondary-card.png') });
   // close-ups of the rendered card rows. Named for the ROW, not for
   // 'logos': the brand-assets guard treats a filename that looks like brand
   // artwork as an unmanaged asset, and these are QA captures of rendered UI,
   // not artwork to register as managed.
-  await (await page.$('.explore-grid-organizations')).screenshot({ path: path.join(OUT, '08-organizations-row.png') });
-  await (await page.$('.explore-grid-creative-tools')).screenshot({ path: path.join(OUT, '09-creative-tools-row.png') });
+  await (await page.$('.explore-grid-organizations')).screenshot({ animations: 'disabled', path: path.join(OUT, '08-organizations-row.png') });
+  await (await page.$('.explore-grid-media')).screenshot({ animations: 'disabled', path: path.join(OUT, '09-media-row.png') });
   await ctx.close();
 
   await browser.close();

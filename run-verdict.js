@@ -82,6 +82,32 @@ function profsvcRefreshResult(stdout) {
   return m ? m[1] : '';
 }
 
+// Do not accept partial stdout from a failed process or conflicting observations.
+function verifiedZoomResult(probe) {
+  if (probe?.code !== 0 || probe.timedOut || probe.errorCode) return null;
+  const rows = String(probe.stdout || '').split(/\r?\n/).filter(line => line.startsWith('VERIFY_ZOOM_USER1='));
+  if (rows.length !== 1) return null;
+  if (rows[0] === 'VERIFY_ZOOM_USER1=YES') return true;
+  return rows[0] === 'VERIFY_ZOOM_USER1=NO' ? false : null;
+}
+
+// A missing shortcut or an advisory about a shared Windows service
+// does not override independently verified repair steps.
+function advisoryWarnings(warnings) {
+  return Array.isArray(warnings) && warnings.every(warning =>
+    ['firstrun_missing', 'dpapi_seal_failed', 'frameserver_disabled'].includes(warning?.code));
+}
+
+// The legacy success verdict alone does not establish a verified repair.
+function verifiedForExplore(probe, receipt, steps, warnings) {
+  return verifiedZoomResult(probe) === true &&
+    receipt?.zoomRelaunch === 'confirmed' && receipt.camera === 'OK' && receipt.microphone === 'OK' &&
+    advisoryWarnings(warnings) && Array.isArray(steps) &&
+    steps.every(step => step?.outcome === 'ok') &&
+    ['close-sessions', 'data-clear', 'profile-service-health', 'create-account', 'launch-zoom',
+      'profile-setup', 'zoom-config', 'consent', 'relaunch'].every(id => steps.some(step => step.id === id));
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { VERDICT_HEADERS, computeRunVerdict, deletionOutcome, consentOutcome, profsvcRefreshResult };
+  module.exports = { verifiedForExplore, verifiedZoomResult, advisoryWarnings, VERDICT_HEADERS, computeRunVerdict, deletionOutcome, consentOutcome, profsvcRefreshResult };
 }

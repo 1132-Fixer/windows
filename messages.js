@@ -404,7 +404,7 @@ const EXPLORE_COPY = {
   // 1132 Fixer is the subject of this panel, and everything below it is
   // the network around it.
   NETWORK_TITLE: 'Explore the network',
-  NETWORK_SUB: 'Organizations, bots, and creative tools',
+  NETWORK_SUB: 'Services, community tools, creativity and music',
   VISIT: 'Visit project',
   OPENED: 'Opened in your browser.',
   FAILED: 'Could not open the website — try again.'
@@ -415,25 +415,33 @@ const EXPLORE_COPY = {
 const EXPLORE_CATEGORIES = [
   { id: 'featured',       label: 'FEATURED' },
   { id: 'organizations',  label: 'ORGANIZATIONS & SERVICES' },
-  { id: 'bots',           label: 'BOTS' },
-  { id: 'creative-tools', label: 'CREATIVE TOOLS' }
+  { id: 'community',      label: 'COMMUNITY' },
+  { id: 'media',          label: 'CREATIVE TOOLS & MUSIC' }
 ];
 const EXPLORE_VIEW = [
-  // id           name                 description                     category         icon                                  accent      featured
-  { id: 'fixer',          name: '1132 Fixer',      description: 'Project website',            category: 'featured',       icon: 'assets/logo-transparent.png'   ,     accent: 'blue',   featured: true  },
-  { id: 'botify',         name: 'Botify Network',  description: 'Network home',               category: 'organizations',  icon: 'assets/explore/botify.png',         accent: 'blue',   featured: false },
-  { id: 'primeHosting',   name: 'Prime Hosting',   description: 'Hosting and developer services', category: 'organizations', icon: 'assets/explore/prime-hosting.png', accent: 'violet', featured: false },
-  { id: 'gifDirectory',   name: 'GIF Directory',   description: 'Organize and discover GIFs', category: 'organizations',  icon: 'assets/explore/gif-directory.png',  accent: 'purple', featured: false },
-  { id: 'kickbot',        name: 'BotifyKickBot',   description: 'Moderation bot',             category: 'bots',           icon: 'assets/explore/kickbot.png',        accent: null,     featured: false },
-  { id: 'modbot',         name: 'Botify Guard',    description: 'Community management bot',   category: 'bots',           icon: 'assets/explore/modbot.png',         accent: null,     featured: false },
-  { id: 'emojiGenerator', name: 'Emoji Generator', description: 'Create custom emoji',        category: 'creative-tools', icon: 'assets/explore/emojiGenerator.png', accent: null,     featured: false },
-  { id: 'makeItGif',      name: 'Make It GIF',     description: 'Create and convert GIFs',    category: 'creative-tools', icon: 'assets/explore/make-it-gif.png',    accent: null,     featured: false }
+  { id: 'fixer', name: '1132 Fixer', description: 'Project website', category: 'featured',
+    icon: 'assets/logo-transparent.png', accent: 'blue', featured: true },
+  { id: 'botify', name: 'Botify Network', description: 'Browse all products', category: 'organizations',
+    icon: 'assets/explore/botify.png', accent: 'blue', featured: false },
+  { id: 'primeHosting', name: 'PRIME Hosting Dev', description: 'Developer projects', category: 'organizations',
+    icon: 'assets/explore/prime-hosting.png', accent: 'violet', featured: false },
+  { id: 'gifDirectory', name: 'GIF Directory', description: 'Find and save GIFs', category: 'organizations',
+    icon: 'assets/explore/gif-directory.png', accent: 'purple', featured: false },
+  { id: 'guard', name: 'Botify Guard', description: 'Moderate groups', category: 'community',
+    icon: 'assets/explore/botify-guard.png', accent: null, featured: false },
+  { id: 'pnpDirectory', name: 'PnP Directory', description: 'Find groups', category: 'community',
+    icon: 'assets/explore/pnp-directory.png', accent: null, featured: false },
+  { id: 'pnpLive', name: 'PnP Directory Live', description: 'See live activity', category: 'community',
+    icon: 'assets/explore/pnp-directory-live.png', accent: null, featured: false },
+  { id: 'emojiGenerator', name: 'Emoji Generator Bot', description: 'Create custom emoji', category: 'media',
+    icon: 'assets/explore/emojiGenerator.png', accent: null, featured: false },
+  { id: 'makeItGif', name: 'MakeItGIF', description: 'Turn videos into GIFs', category: 'media',
+    icon: 'assets/explore/make-it-gif.png', accent: null, featured: false },
+  { id: 'waveportSync', name: 'WavePort Sync', description: 'Sync your SoundCloud library', category: 'media',
+    icon: 'assets/explore/waveport-sync.png', accent: null, featured: false },
+  { id: 'waveportPlayer', name: 'WavePort Player', description: 'Play local music', category: 'media',
+    icon: 'assets/explore/waveport-player.png', accent: null, featured: false },
 ];
-// Waiting Room Attendant: a brand asset is staged at
-// assets/explore/waiting-room-attendant.png, but the app has NO canonical
-// WRA destination URL, so it is deliberately NOT in this list (never guess
-// URLs). Add a row + an EXPLORE_DESTINATIONS entry when the canonical URL
-// is ruled.
 
 // ============================================================
 // Project disclosure (addendum 2026-08-23) — persistent trust line.

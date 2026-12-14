@@ -116,9 +116,7 @@ check(!shell.includes('1132-helper-shortcut'),
 
 console.log('brand-placement-smoke: Explore does not replace the header mark');
 check(
-  messages.includes("icon: 'assets/logo-transparent.png'") ||
-  messages.includes("logo: 'assets/explore/fixer.png'") ||
-  messages.includes("icon: 'assets/explore/fixer.png'"),
+  messages.includes("icon: 'assets/logo-transparent.png'"),
   'Explore featured card uses a managed 1132 Fixer logo export'
 );
 check(!messages.includes("icon: 'assets/brand/app-mark.png'") && !messages.includes("logo: 'assets/brand/app-mark.png'"),

@@ -12,7 +12,7 @@
  *
  *   - the visible controls on every screen are exactly the screen-actions.js
  *     allowlist (positive AND negative: nothing from another state leaks);
- *   - Explore is never visible on any screen;
+ *   - only a verified repair opens Explore automatically, with Escape back to Complete;
  *   - no document scroll, no nested scroll, no element outside the viewport,
  *     no footer collision, at the default and minimum window and at 125% /
  *     150% device scale;
@@ -39,6 +39,7 @@ const { pathToFileURL } = require('url');
 
 const rootIdx = process.argv.indexOf('--root');
 const ROOT = rootIdx >= 0 ? path.resolve(process.argv[rootIdx + 1]) : path.resolve(__dirname, '..');
+const version = require(path.join(ROOT, 'package.json')).version;
 const sa = require(path.join(ROOT, 'screen-actions.js'));
 const dv = require(path.join(ROOT, 'details-view.js'));
 const { CHECK_ORDER } = require(path.join(ROOT, 'messages.js'));
@@ -89,7 +90,7 @@ function check(cond, name) {
 // ---- mocked IPC ---------------------------------------------------------
 // Scan data is mocked but shaped like main.js's preflight-scan payload.
 // `window.__mock` lets a case switch the next scan/fix outcome.
-function initScript() {
+function initScript(version) {
   const ready = (label, message) => ({ status: 'ready', label, message });
   const CARDS_READY = {
     admin: ready('Administrator', 'Running elevated.'),
@@ -104,7 +105,7 @@ function initScript() {
   };
   window.__mock = {
     scan: { cards: CARDS_READY, overall: 'ready', canRunFix: true, blockers: [], info: { zoomInstall: { path: 'C:\\Program Files\\Zoom\\bin\\Zoom.exe' } } },
-    fix: { success: true, warnings: [], steps: [], receipt: { camera: 'OK', microphone: 'OK', hkuPath: 'temp-load', frameServer: 'ok' } },
+    fix: { success: true, partial: false, verifiedRepairId: 1, warnings: [], steps: [], receipt: { zoomRelaunch: 'confirmed', camera: 'OK', microphone: 'OK', hkuPath: 'temp-load', frameServer: 'ok' } },
     fixDelayMs: 400,
     resolveFix: null,
     quitCalls: 0
@@ -113,8 +114,8 @@ function initScript() {
     startupStatus: async () => ({ state: 'elevated', elevated: true, runningAsTarget: false, elapsedMs: 12, elevationMethod: 'whoami' }),
     preflightScan: async () => window.__mock.scan,
     preflight: async () => window.__mock.scan,
-    getVersion: async () => '6.3.2',
-    getSystemInfo: async () => ({ version: '6.3.2', os: 'Windows 11', admin: true }),
+    getVersion: async () => version,
+    getSystemInfo: async () => ({ version, os: 'Windows 11', admin: true }),
     shortcutExists: async () => ({ exists: false }),
     createShortcut: async () => ({ success: true, path: 'C:\\Users\\Public\\Desktop\\Zoom - User1.lnk' }),
     feedbackCapabilities: async () => ({ screenshot: false }),
@@ -123,7 +124,7 @@ function initScript() {
     supportReport: async () => ({ markdown: '# report' }),
     launchZoomHelper: async () => ({ success: true }),
     quitApp: async () => { window.__mock.quitCalls++; return { cancelRequested: true }; },
-    openExploreDestination: async () => ({ success: true }),
+    openExploreDestination: async () => { window.__mock.openedDestination = true; return { success: true }; },
     submitFeedback: async () => ({ ok: true }),
     zoomOpenDownload: async () => ({}), zoomChooseInstaller: async () => ({}), zoomRunInstaller: async () => ({ started: false }),
     installUpdateNow: async () => ({}), deferUpdate: async () => ({}), openDownloadPage: async () => ({}),
@@ -313,7 +314,7 @@ async function shot(page, name) {
 async function newPage(browser, vp) {
   const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.scale });
   const page = await ctx.newPage();
-  await page.addInitScript(initScript);
+  await page.addInitScript(initScript, version);
   await page.goto(pathToFileURL(path.join(ROOT, 'index.html')).href);
   return { ctx, page };
 }
@@ -438,7 +439,7 @@ async function newPage(browser, vp) {
     // the Checking screen can be inspected exactly as a slow PC shows it.
     const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
     const page = await ctx.newPage();
-    await page.addInitScript(initScript);
+    await page.addInitScript(initScript, version);
     await page.addInitScript(() => {
       const real = window.electronAPI.startupStatus;
       window.electronAPI.startupStatus = () => new Promise((resolve) => { window.__releaseStartup = () => resolve(real()); });
@@ -484,6 +485,13 @@ async function newPage(browser, vp) {
     await page.keyboard.press('Escape');
     // Complete.
     await page.evaluate(() => window.__mock.resolveFix(window.__mock.fix));
+    await page.waitForSelector('#exploreOverlay.show', { timeout: 4000 });
+    check(await page.evaluate(() => document.body.dataset.compactState === 'success' && !window.__mock.openedDestination),
+      'Verified repair opens only the chooser over Complete');
+    await shot(page, tag + '-03-auto-explore');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#exploreOverlay.show', { state: 'hidden' });
+    check(await page.evaluate(() => document.activeElement.id === 'launchBtn'), 'Escape restores Open Zoom');
     await waitState(page, 'success');
     await page.waitForTimeout(300);
     f = await facts(page);
@@ -534,7 +542,8 @@ async function newPage(browser, vp) {
     await shot(page, `${tag}-01-unable`);
     check(f.title === "Couldn't complete the fix", `${tag}: Unable title (${f.title})`);
     expectControls(`${tag}`, f, 'error');
-    check(f.managedVisible.indexOf('fixBtn') !== -1 && f.visibleControls.some(c => c.id === 'fixBtn' && c.text === 'Run the full fix now' || c.text === 'Try again'), `${tag}: Try again offered`);
+    check(!f.managedVisible.includes('fixBtn') && f.visibleControls.some(c => c.id === 'rescanBtn' && c.text === 'Check again'),
+      `${tag}: require Check again before another repair`);
     check(f.managedVisible.indexOf('launchBtn') === -1, `${tag}: no Open Zoom`);
     check(f.managedVisible.indexOf('copyErrBtn') !== -1 && f.managedVisible.indexOf('supportBtn') !== -1, `${tag}: Copy error details and Support Report offered`);
     expectLayout(`${tag}`, f);
@@ -547,7 +556,10 @@ async function newPage(browser, vp) {
     check(dv.isPlainEnglish(f.detailsText), `${tag} details: plain English`);
     await page.click('#backBtn');
     await page.waitForTimeout(100);
-    // Retry: a successful second run reaches Complete and drops the error controls.
+    // After a failed repair, require a fresh scan before a new confirmation.
+    await page.click('#rescanBtn');
+    await waitState(page, 'ready');
+    check(await page.isHidden('#fixConfirmOverlay'), `${tag}: checking again does not start another repair`);
     await page.evaluate(() => { window.__mock.fix = { success: true, warnings: [], steps: [], receipt: { camera: 'OK', microphone: 'OK', hkuPath: 'session', frameServer: 'ok' } }; });
     await page.click('#fixBtn');
     await page.waitForSelector('#fixConfirmOverlay:not([hidden])');
@@ -555,7 +567,8 @@ async function newPage(browser, vp) {
     await waitState(page, 'success');
     await page.waitForTimeout(300);
     f = await facts(page);
-    await shot(page, `${tag}-03-retry-complete`);
+    check(await page.isHidden('#exploreOverlay'), 'Legacy success without verification does not open Explore');
+    await shot(page, tag + '-03-retry-complete');
     expectControls(`${tag} retry complete`, f, 'success');
     check(f.managedVisible.indexOf('copyErrBtn') === -1 && f.managedVisible.indexOf('supportBtn') === -1 && f.managedVisible.indexOf('fixBtn') === -1,
       `${tag} retry: error controls do not leak into Complete (${f.managedVisible.join(', ')})`);
@@ -568,7 +581,7 @@ async function newPage(browser, vp) {
     const tag = 'blocked';
     const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
     const page = await ctx.newPage();
-    await page.addInitScript(initScript);
+    await page.addInitScript(initScript, version);
     await page.addInitScript(() => {
       const orig = window.electronAPI;
       window.electronAPI = { ...orig, startupStatus: async () => ({ state: 'need-elevation', elevated: false, elapsedMs: 5, elevationMethod: 'whoami' }) };

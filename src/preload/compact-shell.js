@@ -369,7 +369,11 @@ function installCompactShell({ requestCancel, requestQuit, gate } = {}) {
       window.requestAnimationFrame(() => {
         scheduled = false;
         syncing = true;
-        try { sync(); } finally { syncing = false; }
+        try { sync(); } finally {
+          // Text and action changes made by sync itself must not queue another frame.
+          observer.takeRecords();
+          syncing = false;
+        }
       });
     }
 
@@ -450,7 +454,8 @@ function installCompactShell({ requestCancel, requestQuit, gate } = {}) {
         }
       } else if (state === 'success') {
         if (noticeTitle) noticeTitle.textContent = 'Complete';
-        if (noticeSub) {
+        // Preserve the renderer's warning text when showing Complete.
+        if (noticeSub && (!noticeSub.textContent || document.documentElement.dataset.fixOutcome === 'cancel-too-late')) {
           noticeSub.textContent = document.documentElement.dataset.fixOutcome === 'cancel-too-late'
             ? 'Zoom has been fixed and is ready to use. The fix finished before it could be cancelled.'
             : 'Zoom has been fixed and is ready to use.';
