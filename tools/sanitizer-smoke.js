@@ -82,6 +82,11 @@ async function check(name, test) {
 }
 
 async function main() {
+  await check('privacy.domain-account', async () => !(await report({ logTail: 'DOMAIN\\private-user' })).includes('private-user'));
+  await check('privacy.share-suffix-and-prefixed-keys', async () => {
+    const md = await report({ logTail: '\\\\HOST-FIXTURE\\private-share\\private-file\naccess_token=private\nclient_secret=private' });
+    return !md.includes('private');
+  });
   await check('privacy.foreign-paths-and-credentials', async () => {
     const md = await report({ stage: 'token=fixture-private', receipt: { camera: 'other@example.test' },
       logTail: 'D:\\Users\\Elsewhere\\private\n\\\\server\\private\nhttps://guest:fixture-private@example.test/\nAuthorization: Bearer fixture-private' });

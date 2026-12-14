@@ -2032,6 +2032,7 @@ function openFeedback() {
   feedbackMode = '';
   document.querySelectorAll('.fb-textarea').forEach(t => { t.value = ''; });
   attachGen++;
+  window.electronAPI.withdrawSupportAttachment().catch(() => {});
   attachReportBusy = false;
   attachedReport = null; // a new form never inherits an earlier choice
   const attachBtn = document.getElementById('fbAttachReport');
@@ -2052,6 +2053,10 @@ function openFeedback() {
   releaseFeedbackTrap = installFocusTrap(overlay);
 }
 function closeFeedback() {
+  feedbackGen++;
+  attachGen++;
+  attachedReport = null;
+  window.electronAPI.withdrawSupportAttachment().catch(() => {});
   document.getElementById('fbOverlay').classList.remove('show');
   if (releaseFeedbackTrap) { releaseFeedbackTrap(); releaseFeedbackTrap = null; }
 }
@@ -2588,6 +2593,7 @@ document.getElementById('fbAttachReport').addEventListener('click', async () => 
   status.className = 'fb-status';
   if (attachedReport !== null) {
     attachedReport = null;
+    window.electronAPI.withdrawSupportAttachment().catch(() => {});
     btn.textContent = FEEDBACK.REPORT_INCLUDE;
     status.textContent = FEEDBACK.REPORT_NOT_INCLUDED;
     revealFeedbackStatus(status);

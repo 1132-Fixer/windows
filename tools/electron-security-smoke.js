@@ -427,7 +427,8 @@ console.log('electron-security-smoke: path validation and PS quoting');
     } catch (err) {
       check(false, `allowed invoke threw: ${err && err.message}`);
     }
-    fake.handle('submit-feedback', async (_event, ...args) => args[4]);
+    let delivered = false;
+    fake.handle('submit-feedback', async (_event, ...args) => ({ ...args[4], success: delivered }));
     const fb = registered.find((r) => r.channel === 'submit-feedback').listener;
     const source = { sender: {} };
     const chosen = { markdown: 'chosen fixture', consent: true };
@@ -435,12 +436,18 @@ console.log('electron-security-smoke: path validation and PS quoting');
     await es.issueReport(source.sender, async () => ({ success: true, markdown: chosen.markdown }), true);
     await es.issueReport(source.sender, async () => ({ success: true, markdown: 'other preview' }));
     check((await fb(source, ...args)).markdown === chosen.markdown, 'chosen diagnostics survive wrapped submission');
+    delivered = true;
+    check((await fb(source, ...args)).success, 'failed submission preserves the attachment for retry');
+    check(await fb(source, ...args).then(() => false, () => true), 'delivered diagnostics cannot be replayed');
+    await es.issueReport(source.sender, async () => ({ success: true, markdown: chosen.markdown }), true);
     for (const [event, values] of [[{ sender: {} }, args], [source, [...args, 'extra']],
       [source, ['Contact', ...args.slice(1)]], [source, [...args.slice(0, 4), { ...chosen, consent: false }]],
       [source, [...args.slice(0, 4), { ...chosen, markdown: 'changed' }]]]) {
       const refused = await fb(event, ...values).then(() => false, () => true);
       check(refused, 'reject foreign, excess, non-bug, unapproved or changed diagnostics');
     }
+    es.withdrawAttachment(source.sender);
+    check(await fb(source, ...args).then(() => false, () => true), 'withdrawn attachment cannot be submitted');
     try {
       await fb({}, 'powershell', 'Get-Process');
       check(false, 'invalid submit-feedback should reject');

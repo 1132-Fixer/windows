@@ -31,6 +31,7 @@ const IPC_INVOKE_CHANNELS = Object.freeze([
   'support-report',
   'copy-support-report',
   'release-support-report',
+  'withdraw-support-attachment',
   'zoom-open-download',
   'zoom-choose-installer',
   'zoom-run-installer',
@@ -516,9 +517,19 @@ function installIpcAllowlist(ipcMain) {
       if (channel === 'support-report') {
         return issueReport(event.sender, () => listener(event, ...checked.args), checked.args[0].attachment);
       }
-      if (channel === 'submit-feedback' && checked.args[4] &&
-          attachments.get(event.sender)?.text !== checked.args[4].markdown) {
-        throw new Error('IPC invoke rejected: report does not match the chosen attachment');
+      if (channel === 'submit-feedback' && checked.args[4]) {
+        const chosen = attachments.get(event.sender);
+        if (chosen?.text !== checked.args[4].markdown || chosen.sending) {
+          throw new Error('IPC invoke rejected: report unavailable');
+        }
+        chosen.sending = true;
+        try {
+          const result = await listener(event, ...checked.args);
+          if (result?.success === true && attachments.get(event.sender) === chosen) attachments.delete(event.sender);
+          return result;
+        } finally {
+          chosen.sending = false;
+        }
       }
       if (channel === 'run-fix') {
         return cancelBroker.run(event, (wrappedEvent) => listener(wrappedEvent, ...checked.args));
@@ -532,6 +543,7 @@ function installIpcAllowlist(ipcMain) {
 
 module.exports = {
   issueReport, copyReport, releaseReport,
+  withdrawAttachment: sender => attachments.delete(sender),
   IPC_INVOKE_CHANNELS,
   IPC_SEND_CHANNELS,
   ACTIVITY_KINDS,

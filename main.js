@@ -5656,6 +5656,8 @@ ipcMain.handle('copy-support-report', (event, id) =>
   electronSecurity.copyReport(event.sender, id, require('electron').clipboard));
 ipcMain.handle('release-support-report', (event, id) =>
   electronSecurity.releaseReport(event.sender, id));
+ipcMain.handle('withdraw-support-attachment', event =>
+  electronSecurity.withdrawAttachment(event.sender));
 
 ipcMain.handle('support-report', async (_event, context = {}) => {
   const { receipt = null, logTail = '', stage = '' } = context;
@@ -5704,10 +5706,15 @@ ipcMain.handle('support-report', async (_event, context = {}) => {
     }
     // The log can include other profiles, network shares and error URLs.
     out = out.replace(/\b(?:https?|ftp):\/\/[^\s]+/gi, '<url>')
-      .replace(/\b(?:authorization|bearer|password|passwd|token|api[_-]?key|secret)\b["']?\s*(?:[:=]\s*|\s+)[^\r\n]*/gi, '<credential>')
-      .replace(/[^\s@]+@[^\s@]+/g, '<email>')
-      .replace(/(?:[a-z]:[\\/]|\\\\).*?(?=<host>|S-1-5-21-XXXX|$)/gim, path =>
-        /^C:\\Users\\<you>/i.test(path) ? 'C:\\Users\\<you>' : '<path>');
+      .replace(/(?:authorization|bearer|password|passwd|token|api[_-]?key|secret)\b["']?[ \t]*(?:[:=]|[ \t])[^\r\n]*/gi, '<credential>')
+      .replace(/\S*@\S*/g, '<email>')
+      .replace(/(?<![\w\\:])[\w.-]+\\[\w.$-]+/gu, '<account>')
+      .replace(/(?:[a-z]:[\\/]|\\\\)[^\r\n]*/gi, path => {
+        // Preserve only known redaction markers, never a share or path suffix.
+        const label = /^C:\\Users\\<you>/i.test(path) ? 'C:\\Users\\<you>' : '<path>';
+        return label + (path.includes('<host>') ? ' <host>' : '') +
+          (path.includes('S-1-5-21-XXXX') ? ' S-1-5-21-XXXX-XXXX-XXXX-XXXX' : '');
+      });
     return out;
   };
 
