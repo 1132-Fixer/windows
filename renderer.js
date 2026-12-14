@@ -1258,6 +1258,7 @@ async function runFix() {
 const COPY_ERR_LABEL = 'Copy error details';
 copyErrBtn.addEventListener('click', async () => {
   copyErrBtn.disabled = true;
+  let copyId;
   let text = '';
   try {
     const result = await window.electronAPI.supportReport({
@@ -1265,6 +1266,7 @@ copyErrBtn.addEventListener('click', async () => {
       logTail: logBuffer.join('\n'),
       stage:   lastStageLabel
     });
+    copyId = result?.copyId;
     text = (result && result.markdown) || '';
   } catch (_) { /* no unsanitized fallback */ }
   if (!text) {
@@ -1273,10 +1275,12 @@ copyErrBtn.addEventListener('click', async () => {
     return;
   }
   try {
-    await navigator.clipboard.writeText(text);
+    if (await window.electronAPI.copySupportReport(copyId) !== true) throw new Error('Copy unavailable');
     copyErrBtn.textContent = 'Copied — paste into your support message';
   } catch (_) {
     copyErrBtn.textContent = 'Auto-copy blocked — use Feedback & Report instead';
+  } finally {
+    window.electronAPI.releaseSupportReport(copyId).catch(() => {});
   }
   setTimeout(() => {
     copyErrBtn.textContent = COPY_ERR_LABEL;
@@ -2597,6 +2601,7 @@ document.getElementById('fbAttachReport').addEventListener('click', async () => 
   const gen = attachGen;
   try {
     const result = await window.electronAPI.supportReport({
+      attachment: true,
       receipt: lastReceipt,
       logTail: logBuffer.join('\n'),
       stage:   lastStageLabel
@@ -2947,6 +2952,7 @@ let releaseSupportTrap = null;
 const STATUS_COLOR = { success: 'var(--success)', warning: 'var(--warning)' };
 const supportReport = createSupportReportController({
   requestReport: (input) => window.electronAPI.supportReport(input),
+  releaseReport: id => window.electronAPI.releaseSupportReport(id).catch(() => {}),
   failureText: reportBuildFailure,
   copy: SUPPORT_REPORT,
   setText: (value) => { supportTextArea.value = value; },
@@ -2955,7 +2961,9 @@ const supportReport = createSupportReportController({
     supportCopyStat.textContent = message;
     supportCopyStat.style.color = STATUS_COLOR[tone] || '';
   },
-  writeClipboard: (value) => navigator.clipboard.writeText(value),
+  writeClipboard: async (_value, id) => {
+    if (await window.electronAPI.copySupportReport(id) !== true) throw new Error('Copy unavailable');
+  },
   selectText: () => { supportTextArea.focus(); supportTextArea.select(); }
 });
 

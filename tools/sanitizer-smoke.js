@@ -82,6 +82,11 @@ async function check(name, test) {
 }
 
 async function main() {
+  await check('privacy.foreign-paths-and-credentials', async () => {
+    const md = await report({ stage: 'token=fixture-private', receipt: { camera: 'other@example.test' },
+      logTail: 'D:\\Users\\Elsewhere\\private\n\\\\server\\private\nhttps://guest:fixture-private@example.test/\nAuthorization: Bearer fixture-private' });
+    return !/Elsewhere|private|example\.test|server\\private/.test(md);
+  });
   await check('contract.empty-context', async () => {
     const md = await report(undefined, { elevated: false });
     return md.includes('## 1132 Fixer — Support Report') &&

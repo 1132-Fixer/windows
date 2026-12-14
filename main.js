@@ -5652,6 +5652,11 @@ async function buildPreflightScan() {
 // main process adds version/OS/preflight and sanitizes user-identifying
 // strings before returning. Renderer presents Copy button.
 // ============================================================
+ipcMain.handle('copy-support-report', (event, id) =>
+  electronSecurity.copyReport(event.sender, id, require('electron').clipboard));
+ipcMain.handle('release-support-report', (event, id) =>
+  electronSecurity.releaseReport(event.sender, id));
+
 ipcMain.handle('support-report', async (_event, context = {}) => {
   const { receipt = null, logTail = '', stage = '' } = context;
   const version = app.getVersion();
@@ -5697,6 +5702,12 @@ ipcMain.handle('support-report', async (_event, context = {}) => {
     if (hostname) {
       out = out.replace(new RegExp(`\\b${escRe(hostname)}\\b`, 'gi'), '<host>');
     }
+    // The log can include other profiles, network shares and error URLs.
+    out = out.replace(/\b(?:https?|ftp):\/\/[^\s]+/gi, '<url>')
+      .replace(/\b(?:authorization|bearer|password|passwd|token|api[_-]?key|secret)\b["']?\s*(?:[:=]\s*|\s+)[^\r\n]*/gi, '<credential>')
+      .replace(/[^\s@]+@[^\s@]+/g, '<email>')
+      .replace(/(?:[a-z]:[\\/]|\\\\).*?(?=<host>|S-1-5-21-XXXX|$)/gim, path =>
+        /^C:\\Users\\<you>/i.test(path) ? 'C:\\Users\\<you>' : '<path>');
     return out;
   };
 

@@ -427,8 +427,20 @@ console.log('electron-security-smoke: path validation and PS quoting');
     } catch (err) {
       check(false, `allowed invoke threw: ${err && err.message}`);
     }
-    fake.handle('submit-feedback', async () => ({ success: true }));
+    fake.handle('submit-feedback', async (_event, ...args) => args[4]);
     const fb = registered.find((r) => r.channel === 'submit-feedback').listener;
+    const source = { sender: {} };
+    const chosen = { markdown: 'chosen fixture', consent: true };
+    const args = ['Bug Report', 'fixture', undefined, undefined, chosen];
+    await es.issueReport(source.sender, async () => ({ success: true, markdown: chosen.markdown }), true);
+    await es.issueReport(source.sender, async () => ({ success: true, markdown: 'other preview' }));
+    check((await fb(source, ...args)).markdown === chosen.markdown, 'chosen diagnostics survive wrapped submission');
+    for (const [event, values] of [[{ sender: {} }, args], [source, [...args, 'extra']],
+      [source, ['Contact', ...args.slice(1)]], [source, [...args.slice(0, 4), { ...chosen, consent: false }]],
+      [source, [...args.slice(0, 4), { ...chosen, markdown: 'changed' }]]]) {
+      const refused = await fb(event, ...values).then(() => false, () => true);
+      check(refused, 'reject foreign, excess, non-bug, unapproved or changed diagnostics');
+    }
     try {
       await fb({}, 'powershell', 'Get-Process');
       check(false, 'invalid submit-feedback should reject');
@@ -450,6 +462,32 @@ console.log('electron-security-smoke: path validation and PS quoting');
   const localRequires = (preloadSrc.match(/require\((['"])(\.{1,2}\/|[A-Za-z]:\\)[^'"]*\1\)/g) || []);
   check(localRequires.length === 0, `sandboxed preload requires no repository module (${localRequires.join(', ') || 'none'})`);
   check(/require\(['"]electron['"]\)/.test(preloadSrc), 'preload requires only electron');
+
+  const sender = {};
+  let stored = '';
+  const clipboard = {
+    writeText(value) { stored = value.replace(/\r?\n/g, '\r\n'); },
+    readText() { return stored; }
+  };
+  const build = async () => ({ success: true, markdown: 'whole\nreport' });
+  const report = await es.issueReport(sender, build);
+  check(!es.validateInvoke('copy-support-report', ['selected text']).ok, 'no free text clipboard IPC');
+  check(es.validateInvoke('copy-support-report', [report.copyId]).ok, 'issued handle passes validation');
+  check(!es.copyReport({}, report.copyId, clipboard) && !stored, 'other window cannot copy this report');
+  check(es.copyReport(sender, report.copyId, clipboard) && stored === 'whole\r\nreport', 'entire report with Windows newlines');
+  check(!es.copyReport(sender, report.copyId, { writeText() { throw Error('busy'); } }), 'busy clipboard fails');
+  check(!es.copyReport(sender, report.copyId, { ...clipboard, readText: () => 'whole' }), 'truncated copy fails');
+  check(es.copyReport(sender, report.copyId, clipboard), 'retry after failure keeps original report');
+  let finish;
+  const stale = es.issueReport(sender, () => new Promise(resolve => { finish = resolve; }));
+  check(!es.copyReport(sender, report.copyId, clipboard), 'regenerating invalidates previous report');
+  const fresh = await es.issueReport(sender, build);
+  finish({ success: true, markdown: 'out of date' });
+  check(!(await stale).success && es.copyReport(sender, fresh.copyId, clipboard), 'late report cannot replace current handle');
+  check(!es.releaseReport(sender, report.copyId) && !es.releaseReport({}, fresh.copyId),
+    'closing an older or different window cannot discard the current report');
+  check(es.releaseReport(sender, fresh.copyId) && !es.copyReport(sender, fresh.copyId, clipboard),
+    'closed report cannot write again');
 
   if (failures) {
     console.error(`\nelectron-security-smoke: ${failures} FAIL`);
