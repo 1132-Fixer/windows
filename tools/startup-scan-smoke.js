@@ -407,7 +407,7 @@ function classify(script) {
     check(!!account && account.startMs >= 100 && account.elapsedMs >= account.startMs && account.timedOut === false && account.reason === null, 'the delayed start is measured from spawn to the first line');
     check(!!tools && Number.isFinite(tools.startMs) && tools.startMs < account.startMs, 'the other step has its own, shorter start time');
     check(r.cards.camPolicy.status === 'ready' && !r.scanIssues.length, 'the marker line never reaches the parsed result');
-    const report = await m.handlers.get('support-report')({}, {});
+    const report = await m.handlers.get('support-report')({ sender: {} }, {});
     check(/### Startup check timings/.test(report.markdown) && /account-and-policy: PowerShell start \d+ ms; step \d+ ms; limit 40000 ms; timeout false; reason none/.test(report.markdown), 'the support report carries the start time and step durations');
     check(/Windows tool check timing: windows-checks: PowerShell start/.test(report.markdown), 'the support report carries the Windows tool check timing');
   }

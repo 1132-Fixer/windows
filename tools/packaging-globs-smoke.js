@@ -188,7 +188,7 @@ function runFixtures(consumer) {
     'assets/explore/make-it-gif.png', 'assets/design/tokens.css', '.runtime-config', '.config/settings.json', 'assets/.hidden-icon.png']) {
     record('main includes ' + file, admits(mainFilter, file), true);
   }
-  for (const file of ['tools/packaging-globs-smoke.js', 'docs/development/notes.txt', 'scripts/native.ps1',
+  for (const file of ['tools/packaging-globs-smoke.js', 'docs/development/notes.txt', 'artifacts/explore/screen.png', 'artifacts/ui-acceptance/acceptance-report.json', 'scripts/native.ps1',
     'nested/deep/native.ps1', 'nested/deep/launch.bat', 'notes.md', 'nested/readme.md', 'debug.log',
     'dist/win-unpacked/app.exe', 'build/icon.ico', 'legacy/old.js', 'feedback-proxy/index.js',
     'design-system/tokens/windows.json', '.git/config', '.github/workflows/release.yml', '.gitignore',

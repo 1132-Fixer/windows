@@ -223,8 +223,7 @@ function setStageTracker(active) {
 
 function setStageState(stage, state) {
   const el = stageTracker.querySelector(`.stage-pill[data-stage="${stage}"]`);
-  if (el) el.setAttribute('data-state', state);
-  updateFixProgress();
+  if (el && el.getAttribute('data-state') !== state) el.setAttribute('data-state', state);
 }
 
 // Thin repair progress bar (§19) — derived from the stage states, so it
@@ -247,10 +246,12 @@ function updateFixProgress() {
 function resetStages() {
   STAGE_ORDER.forEach(s => setStageState(s, 'pending'));
   lastStageLabel = '';
+  updateFixProgress();
 }
 
 function advanceStageTo(stage) {
   if (!stage) return;
+  if (repairTiming) repairTiming.stage(stage);
   let reached = false;
   for (const s of STAGE_ORDER) {
     if (s === stage) {
@@ -261,6 +262,7 @@ function advanceStageTo(stage) {
       setStageState(s, 'done');
     }
   }
+  updateFixProgress();
 }
 
 function finalizeStages(outcome) {
@@ -276,6 +278,7 @@ function finalizeStages(outcome) {
   // Mark receipt stage explicitly to outcome.
   setStageState('receipt', outcome === 'fail' ? 'fail' : (outcome === 'warn' ? 'warn' : 'done'));
   lastStageLabel = STAGE_LABEL.receipt;
+  updateFixProgress();
 }
 
 // ============================================================
@@ -1094,6 +1097,55 @@ function onFixButtonClick() {
 // ============================================================
 // Run Fix flow
 // ============================================================
+// Measure what reached this renderer. Never retain log text, task sources or identities.
+let repairTiming = null;
+function startRepairTiming() {
+  const started = performance.now();
+  let previous = started;
+  const stats = { headersMs: {}, maxLogGapMs: 0, gapsOver1s: 0, tasksOver50ms: null, maxTaskMs: null, tasksOver250ms: null };
+  function mark(line) {
+    const now = performance.now();
+    const gap = now - previous;
+    stats.maxLogGapMs = Math.max(stats.maxLogGapMs, Math.round(gap));
+    if (gap > 1000) stats.gapsOver1s++;
+    previous = now;
+    const header = /^\[([0-8])\/8\]/.exec(line);
+    if (header) stats.headersMs[header[1]] ??= Math.round(now - started);
+  }
+  function collect(entries) {
+    for (const entry of entries) {
+      if (entry.duration > 50) stats.tasksOver50ms++;
+      if (entry.duration > 250) stats.tasksOver250ms++;
+      stats.maxTaskMs = Math.max(stats.maxTaskMs, Math.round(entry.duration));
+    }
+  }
+  let observer;
+  if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+    observer = new PerformanceObserver(list => collect(list.getEntries()));
+    observer.observe({ type: 'longtask' });
+    stats.tasksOver50ms = stats.maxTaskMs = stats.tasksOver250ms = 0;
+  }
+  let stageStart = started;
+  let current = 'prep';
+  const stageMs = {};
+  function stage(next) {
+    if (next === current) return;
+    const now = performance.now();
+    stageMs[current] = (stageMs[current] || 0) + Math.round(now - stageStart);
+    current = next;
+    stageStart = now;
+  }
+  return { mark, stage, finish() {
+    stage(null);
+    mark('');
+    if (observer) {
+      collect(observer.takeRecords());
+      observer.disconnect();
+    }
+    return { ...stats, stageMs, totalMs: Math.round(previous - started) };
+  } };
+}
+
 async function runFix() {
   if (isRunning) return;
 
@@ -1120,7 +1172,9 @@ async function runFix() {
   addEmptyLine();
 
   try {
+    repairTiming = startRepairTiming();
     const result = await window.electronAPI.runFix();
+    repairTiming.stage('result');
 
     addEmptyLine();
     if (result && result.success) {
@@ -1243,6 +1297,10 @@ async function runFix() {
     // Always release the run lock — the outcome branches above own the
     // action-area state.
     isRunning = false;
+    if (repairTiming) {
+      addFileItem('Repair timing ' + JSON.stringify(repairTiming.finish()));
+      repairTiming = null;
+    }
   }
 }
 
@@ -1258,6 +1316,7 @@ async function runFix() {
 const COPY_ERR_LABEL = 'Copy error details';
 copyErrBtn.addEventListener('click', async () => {
   copyErrBtn.disabled = true;
+  let copyId;
   let text = '';
   try {
     const result = await window.electronAPI.supportReport({
@@ -1265,6 +1324,7 @@ copyErrBtn.addEventListener('click', async () => {
       logTail: logBuffer.join('\n'),
       stage:   lastStageLabel
     });
+    copyId = result?.copyId;
     text = (result && result.markdown) || '';
   } catch (_) { /* no unsanitized fallback */ }
   if (!text) {
@@ -1273,10 +1333,12 @@ copyErrBtn.addEventListener('click', async () => {
     return;
   }
   try {
-    await navigator.clipboard.writeText(text);
+    if (await window.electronAPI.copySupportReport(copyId) !== true) throw new Error('Copy unavailable');
     copyErrBtn.textContent = 'Copied — paste into your support message';
   } catch (_) {
     copyErrBtn.textContent = 'Auto-copy blocked — use Feedback & Report instead';
+  } finally {
+    window.electronAPI.releaseSupportReport(copyId).catch(() => {});
   }
   setTimeout(() => {
     copyErrBtn.textContent = COPY_ERR_LABEL;
@@ -1781,6 +1843,8 @@ window.addEventListener('DOMContentLoaded', async () => {
   });
 
   api.onFixLog(({ line, kind }) => {
+    repairTiming?.mark(line);
+    if (isRunning && kind === 'header' && line.startsWith('[V] ')) advanceStageTo('receipt');
     const cls = kind === 'err' ? 'failed'
       : kind === 'header'  ? 'header'
       : kind === 'success' ? 'success'
@@ -2028,6 +2092,7 @@ function openFeedback() {
   feedbackMode = '';
   document.querySelectorAll('.fb-textarea').forEach(t => { t.value = ''; });
   attachGen++;
+  window.electronAPI.withdrawSupportAttachment().catch(() => {});
   attachReportBusy = false;
   attachedReport = null; // a new form never inherits an earlier choice
   const attachBtn = document.getElementById('fbAttachReport');
@@ -2048,6 +2113,10 @@ function openFeedback() {
   releaseFeedbackTrap = installFocusTrap(overlay);
 }
 function closeFeedback() {
+  feedbackGen++;
+  attachGen++;
+  attachedReport = null;
+  window.electronAPI.withdrawSupportAttachment().catch(() => {});
   document.getElementById('fbOverlay').classList.remove('show');
   if (releaseFeedbackTrap) { releaseFeedbackTrap(); releaseFeedbackTrap = null; }
 }
@@ -2584,6 +2653,7 @@ document.getElementById('fbAttachReport').addEventListener('click', async () => 
   status.className = 'fb-status';
   if (attachedReport !== null) {
     attachedReport = null;
+    window.electronAPI.withdrawSupportAttachment().catch(() => {});
     btn.textContent = FEEDBACK.REPORT_INCLUDE;
     status.textContent = FEEDBACK.REPORT_NOT_INCLUDED;
     revealFeedbackStatus(status);
@@ -2597,6 +2667,7 @@ document.getElementById('fbAttachReport').addEventListener('click', async () => 
   const gen = attachGen;
   try {
     const result = await window.electronAPI.supportReport({
+      attachment: true,
       receipt: lastReceipt,
       logTail: logBuffer.join('\n'),
       stage:   lastStageLabel
@@ -2947,6 +3018,7 @@ let releaseSupportTrap = null;
 const STATUS_COLOR = { success: 'var(--success)', warning: 'var(--warning)' };
 const supportReport = createSupportReportController({
   requestReport: (input) => window.electronAPI.supportReport(input),
+  releaseReport: id => window.electronAPI.releaseSupportReport(id).catch(() => {}),
   failureText: reportBuildFailure,
   copy: SUPPORT_REPORT,
   setText: (value) => { supportTextArea.value = value; },
@@ -2955,7 +3027,9 @@ const supportReport = createSupportReportController({
     supportCopyStat.textContent = message;
     supportCopyStat.style.color = STATUS_COLOR[tone] || '';
   },
-  writeClipboard: (value) => navigator.clipboard.writeText(value),
+  writeClipboard: async (_value, id) => {
+    if (await window.electronAPI.copySupportReport(id) !== true) throw new Error('Copy unavailable');
+  },
   selectText: () => { supportTextArea.focus(); supportTextArea.select(); }
 });
 

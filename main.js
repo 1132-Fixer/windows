@@ -5652,6 +5652,13 @@ async function buildPreflightScan() {
 // main process adds version/OS/preflight and sanitizes user-identifying
 // strings before returning. Renderer presents Copy button.
 // ============================================================
+ipcMain.handle('copy-support-report', (event, id) =>
+  electronSecurity.copyReport(event.sender, id, require('electron').clipboard));
+ipcMain.handle('release-support-report', (event, id) =>
+  electronSecurity.releaseReport(event.sender, id));
+ipcMain.handle('withdraw-support-attachment', event =>
+  electronSecurity.withdrawAttachment(event.sender));
+
 ipcMain.handle('support-report', async (_event, context = {}) => {
   const { receipt = null, logTail = '', stage = '' } = context;
   const version = app.getVersion();
@@ -5697,6 +5704,17 @@ ipcMain.handle('support-report', async (_event, context = {}) => {
     if (hostname) {
       out = out.replace(new RegExp(`\\b${escRe(hostname)}\\b`, 'gi'), '<host>');
     }
+    // The log can include other profiles, network shares and error URLs.
+    out = out.replace(/\b(?:https?|ftp):\/\/[^\s]+/gi, '<url>')
+      .replace(/(?:authorization|bearer|password|passwd|token|api[_-]?key|secret)\b["']?[ \t]*(?:[:=]|[ \t])[^\r\n]*/gi, '<credential>')
+      .replace(/\S+/g, word => word.includes('@') ? '<email>' : word)
+      .replace(/(?:<host>|(?<![\p{L}\p{N}_.\\:-])[\p{L}\p{N}_.-]+)\\[^\r\n]*/gu, '<account>')
+      .replace(/(?:[a-z]:[\\/]|\\\\)[^\r\n]*/gi, path => {
+        // Preserve only known redaction markers, never a share or path suffix.
+        const label = /^C:\\Users\\<you>/i.test(path) ? 'C:\\Users\\<you>' : '<path>';
+        return label + (path.includes('<host>') ? ' <host>' : '') +
+          (path.includes('S-1-5-21-XXXX') ? ' S-1-5-21-XXXX-XXXX-XXXX-XXXX' : '');
+      });
     return out;
   };
 

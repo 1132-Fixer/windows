@@ -70,6 +70,38 @@ check(messages.WIZARD.CONFIRM_BODY.includes('completed changes remain'), 'confir
 check(messages.WIZARD.SUCCESS_TITLE === 'Complete', 'success title');
 check(messages.WIZARD.FAIL_TITLE === "Couldn't complete the fix", 'failure title');
 
+{
+  const vm = require('node:vm');
+  let now = 0;
+  let disconnected = false;
+  class Observer {
+    static supportedEntryTypes = ['longtask'];
+    observe() {}
+    takeRecords() { return [{ duration: 51 }, { duration: 251 }]; }
+    disconnect() { disconnected = true; }
+  }
+  const env = { performance: { now: () => now }, PerformanceObserver: Observer };
+  vm.runInNewContext(renderer.slice(renderer.indexOf('function startRepairTiming'), renderer.indexOf('async function runFix()')), env);
+  const timer = env.startRepairTiming();
+  now = 1000;
+  timer.mark('[2/8] private fixture');
+  timer.stage('verify');
+  now = 2250;
+  const stats = timer.finish();
+  check(stats.stageMs.prep === 1000 && stats.stageMs.verify === 1250, 'record stage changes separately from log traffic');
+  check(renderer.includes("line.startsWith('[V] ')) advanceStageTo('receipt')") &&
+    renderer.includes("repairTiming.stage('result')"), 'separate final verification from post-repair actions');
+  check(stats.headersMs[2] === 1000 && stats.gapsOver1s === 1 && stats.maxLogGapMs === 1250 &&
+    stats.totalMs === 2250 && !JSON.stringify(stats).includes('private'), 'repair timing counts final silence without log content');
+  check(disconnected && stats.tasksOver50ms === 2 && stats.tasksOver250ms === 1, 'long task counts and observer cleanup');
+  let paints = 0;
+  const stages = { STAGE_ORDER: ['prep', 'verify', 'consent', 'launch', 'receipt'], STAGE_LABEL: {},
+    repairTiming: null, setStageState() {}, updateFixProgress() { paints++; } };
+  vm.runInNewContext(renderer.slice(renderer.indexOf('function advanceStageTo'), renderer.indexOf('function finalizeStages')), stages);
+  stages.advanceStageTo('launch');
+  check(paints === 1, 'render once after a stage transition');
+}
+
 // Exercise the shipped frame callbacks without starting Electron or a repair.
 {
   const vm = require('node:vm');

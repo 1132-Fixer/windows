@@ -97,6 +97,7 @@
     "files": [
       "**/*",
       "!dist/**",
+      "!artifacts/**",
       "!build/**",
       "!node_modules/.cache/**",
       "!feedback-proxy/**",
