@@ -142,6 +142,19 @@ console.log('run-verdict-smoke: ProfSvc refresh marker (P1-B)');
   check(rv.profsvcRefreshResult('PROFSVC_REFRESH=MAYBE') === '', 'unknown marker value never reads as OK');
 }
 
+{
+  const receipt = { camera: 'OK', microphone: 'OK', zoomRelaunch: 'confirmed' };
+  const steps = 'close-sessions data-clear profile-service-health create-account launch-zoom profile-setup zoom-config consent relaunch'
+    .split(' ').map(id => ({ id, outcome: 'ok' }));
+  const eligible = (probe, evidence = receipt, records = steps) => rv.verifiedForExplore(probe, evidence, records, []);
+  check(eligible({ code: 0 }), 'complete clean repair is eligible');
+  check(!eligible({ code: 0, timedOut: true }) && !eligible({ code: 1 }), 'partial probe output cannot qualify');
+  check(!eligible({ code: 0 }, { ...receipt, zoomRelaunch: 'unverified' }), 'require actual Zoom confirmation');
+  check(!eligible({ code: 0 }, receipt, steps.slice(1)), 'missing step fails closed');
+  steps[1].outcome = 'warn';
+  check(!eligible({ code: 0 }), 'unconfirmed cleanup cannot qualify');
+}
+
 if (failures) {
   console.error(`run-verdict-smoke: ${failures} FAILURE(S)`);
   process.exit(1);

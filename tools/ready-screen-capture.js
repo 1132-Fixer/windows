@@ -12,7 +12,7 @@
  *
  *   - the visible controls on every screen are exactly the screen-actions.js
  *     allowlist (positive AND negative: nothing from another state leaks);
- *   - Explore is never visible on any screen;
+ *   - only a verified repair opens Explore automatically, with Escape back to Complete;
  *   - no document scroll, no nested scroll, no element outside the viewport,
  *     no footer collision, at the default and minimum window and at 125% /
  *     150% device scale;
@@ -105,7 +105,7 @@ function initScript(version) {
   };
   window.__mock = {
     scan: { cards: CARDS_READY, overall: 'ready', canRunFix: true, blockers: [], info: { zoomInstall: { path: 'C:\\Program Files\\Zoom\\bin\\Zoom.exe' } } },
-    fix: { success: true, warnings: [], steps: [], receipt: { camera: 'OK', microphone: 'OK', hkuPath: 'temp-load', frameServer: 'ok' } },
+    fix: { success: true, partial: false, verifiedRepairId: 1, warnings: [], steps: [], receipt: { zoomRelaunch: 'confirmed', camera: 'OK', microphone: 'OK', hkuPath: 'temp-load', frameServer: 'ok' } },
     fixDelayMs: 400,
     resolveFix: null,
     quitCalls: 0
@@ -124,7 +124,7 @@ function initScript(version) {
     supportReport: async () => ({ markdown: '# report' }),
     launchZoomHelper: async () => ({ success: true }),
     quitApp: async () => { window.__mock.quitCalls++; return { cancelRequested: true }; },
-    openExploreDestination: async () => ({ success: true }),
+    openExploreDestination: async () => { window.__mock.openedDestination = true; return { success: true }; },
     submitFeedback: async () => ({ ok: true }),
     zoomOpenDownload: async () => ({}), zoomChooseInstaller: async () => ({}), zoomRunInstaller: async () => ({ started: false }),
     installUpdateNow: async () => ({}), deferUpdate: async () => ({}), openDownloadPage: async () => ({}),
@@ -485,6 +485,13 @@ async function newPage(browser, vp) {
     await page.keyboard.press('Escape');
     // Complete.
     await page.evaluate(() => window.__mock.resolveFix(window.__mock.fix));
+    await page.waitForSelector('#exploreOverlay.show', { timeout: 4000 });
+    check(await page.evaluate(() => document.body.dataset.compactState === 'success' && !window.__mock.openedDestination),
+      'Verified repair opens only the chooser over Complete');
+    await shot(page, tag + '-03-auto-explore');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#exploreOverlay.show', { state: 'hidden' });
+    check(await page.evaluate(() => document.activeElement.id === 'launchBtn'), 'Escape restores Open Zoom');
     await waitState(page, 'success');
     await page.waitForTimeout(300);
     f = await facts(page);
@@ -560,7 +567,8 @@ async function newPage(browser, vp) {
     await waitState(page, 'success');
     await page.waitForTimeout(300);
     f = await facts(page);
-    await shot(page, `${tag}-03-retry-complete`);
+    check(await page.isHidden('#exploreOverlay'), 'Legacy success without verification does not open Explore');
+    await shot(page, tag + '-03-retry-complete');
     expectControls(`${tag} retry complete`, f, 'success');
     check(f.managedVisible.indexOf('copyErrBtn') === -1 && f.managedVisible.indexOf('supportBtn') === -1 && f.managedVisible.indexOf('fixBtn') === -1,
       `${tag} retry: error controls do not leak into Complete (${f.managedVisible.join(', ')})`);

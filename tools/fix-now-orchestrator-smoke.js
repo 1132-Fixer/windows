@@ -70,6 +70,46 @@ check(messages.WIZARD.CONFIRM_BODY.includes('completed changes remain'), 'confir
 check(messages.WIZARD.SUCCESS_TITLE === 'Complete', 'success title');
 check(messages.WIZARD.FAIL_TITLE === "Couldn't complete the fix", 'failure title');
 
+// Exercise the shipped frame callbacks without starting Electron or a repair.
+{
+  const vm = require('node:vm');
+  const frames = [];
+  const events = [];
+  const env = {
+    isRunning: false, paneRevision: 1, exploreRequest: 0, detailsOpen: () => false,
+    document: {
+      documentElement: { dataset: { fixOutcome: 'success' } },
+      body: { dataset: { compactState: 'success' } }, querySelector: () => null
+    },
+    launchBtn: { focus: () => events.push('focus') }, openExplore: () => events.push('dialog'),
+    requestAnimationFrame: cb => frames.push(cb), queueMicrotask: cb => cb()
+  };
+  vm.runInNewContext(renderer.slice(renderer.indexOf('let lastExploreRepair'), renderer.indexOf('let exploreOpener')), env);
+  const result = { success: true, partial: false, receipt: { zoomRelaunch: 'confirmed' }, verifiedRepairId: 1 };
+  for (const invalid of [{ success: false }, { partial: true }, { cancelled: true }, { restored: true },
+    { cancelTooLate: true }, { warnings: [{}] }, { receipt: null }, { verifiedRepairId: undefined }]) {
+    env.offerExplore({ ...result, ...invalid });
+    result.verifiedRepairId++;
+  }
+  check(!frames.length, 'Invalid or replayed outcomes cannot schedule discovery');
+  env.offerExplore(result);
+  env.offerExplore(result);
+  frames.shift()();
+  check(frames.length === 1 && !events.length, 'Complete gets a frame before the chooser');
+  frames.shift()();
+  env.offerExplore(result);
+  check(!frames.length && events.join() === 'focus,dialog', 'Exactly one dialog with a focus return target');
+  env.offerExplore({ ...result, verifiedRepairId: 10 });
+  frames.shift()();
+  env.paneRevision++;
+  frames.shift()();
+  check(events.length === 2, 'A newer pane invalidates a queued offer');
+  env.offerExplore({ ...result, verifiedRepairId: 11 });
+  frames.shift()();
+  frames.shift()();
+  check(events.length === 4, 'A new repair can open the chooser again');
+}
+
 if (failures) {
   console.error(`fix-now-orchestrator-smoke: ${failures} failure(s)`);
   process.exit(1);

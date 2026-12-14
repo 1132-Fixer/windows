@@ -50,7 +50,9 @@ const WIZ_PANES = {
   notice:   document.getElementById('wizNotice')
 };
 
+let paneRevision = 0;
 function setWizardPane(name) {
+  paneRevision++;
   for (const [key, el] of Object.entries(WIZ_PANES)) {
     el.classList.toggle('active', key === name);
   }
@@ -1010,13 +1012,14 @@ function installFocusTrap(overlay) {
   };
   overlay.addEventListener('keydown', handler);
 
-  // Focus the first focusable on open, deferred so layout settles.
-  setTimeout(() => {
+  // A quick Escape must also cancel the deferred focus transfer.
+  const focusTimer = setTimeout(() => {
     const items = getFocusable(overlay);
     if (items.length) items[0].focus();
   }, 0);
 
   return function release() {
+    clearTimeout(focusTimer);
     overlay.removeEventListener('keydown', handler);
     // Restore focus to the opener so keyboard users land back where they
     // were. Guard against the opener having been removed from the DOM.
@@ -1209,6 +1212,7 @@ async function runFix() {
         showNoticePane('ok', WIZARD.SUCCESS_TITLE, WIZARD.SUCCESS_SUB);
       }
       setActions(outcomeActions);
+      if (!partial && !shortcutFailed) offerExplore(result);
     } else {
       const res = result || {};
       addFileItem(`FIX FAILED: ${friendlyError(res.error)}`, 'failed');
@@ -2343,7 +2347,34 @@ function buildExplore() {
 }
 buildExplore();
 
-// Explore opens from About. Closing it returns focus to the footer.
+// Only runFix can submit a new result. Painting, focus and restored state
+// never submit one. The compact shell paints Complete on its own frame.
+let lastExploreRepair = 0;
+function offerExplore(result) {
+  const id = result.verifiedRepairId;
+  if (!Number.isSafeInteger(id) || id <= lastExploreRepair) return;
+  lastExploreRepair = id;
+  if (result.success !== true || result.partial !== false || result.cancelled ||
+      result.cancelTooLate || result.restored || result.warnings?.length ||
+      result.receipt?.zoomRelaunch !== 'confirmed') return;
+  const revision = paneRevision;
+  const manualRequest = exploreRequest;
+  const current = () => revision === paneRevision && id === lastExploreRepair &&
+    manualRequest === exploreRequest && !isRunning && !detailsOpen() &&
+    document.documentElement.dataset.fixOutcome === 'success' &&
+    !document.querySelector('.fb-overlay.show, .fix-confirm-overlay:not([hidden]), .compact-exit-overlay:not([hidden])');
+  // Let the shell observer schedule its frame, then leave a full frame
+  // between observing Complete and showing the in-app dialog.
+  queueMicrotask(() => requestAnimationFrame(() => {
+    if (!current() || document.body.dataset.compactState !== 'success') return;
+    requestAnimationFrame(() => {
+      if (!current() || document.body.dataset.compactState !== 'success' || launchBtn.hidden) return;
+      launchBtn.focus();
+      openExplore();
+    });
+  }));
+}
+
 let exploreOpener = null;
 function openExplore() {
   exploreOpener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;

@@ -80,8 +80,9 @@ this file.
   PowerShell or stack traces on the primary surface (details go behind
   **View details**). Footer shows only version, the exact line
   `Independent project. Not affiliated with Zoom.`, Support, Feedback and
-  About; Explore is reachable only from the About dialog and is never
-  landing chrome.
+  About. About is the only manual Explore entry. A freshly verified repair
+  opens Explore once after Complete paints. Closing returns to Complete.
+  No external destination opens without a click.
 - Screen composition: static 56px header (Back on the Details view only,
   centered product mark, Exit), one centered column capped at 420px, static
   48px footer. Which controls a screen may show is the allowlist in

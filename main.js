@@ -26,7 +26,7 @@ const shortcutOwnership = require('./src/main/shortcut-ownership');
 const { checkOperatorIdentity } = require('./src/main/operator-identity');
 const { buildHelperSettingsScript } = require('./src/main/helper-settings');
 const { buildHelperSettingsLaunchScript } = require('./src/main/helper-settings-launch');
-const { computeRunVerdict, deletionOutcome, consentOutcome } = require('./run-verdict');
+const { computeRunVerdict, deletionOutcome, consentOutcome, verifiedForExplore } = require('./run-verdict');
 const { checkProfileServiceHealth } = require('./src/main/profile-service-health');
 const { PROFILE_UNLOADED_GUARD, checkHelperProfileIdle } = require('./src/main/helper-profile-idle');
 
@@ -3524,6 +3524,7 @@ ipcMain.handle('preflight', async () => {
 // ============================================================
 // IPC: run-fix - the destructive flow
 // ============================================================
+let verifiedRepairSequence = 0;
 ipcMain.handle('run-fix', async (event) => {
   if (fixInProgress || helperSettingsCustodyUnverified || activeChildren.size > 0 || shutdown.isShuttingDown() ||
       (updaterCtl && [updaterMod.STATES.INSTALLING, updaterMod.STATES.RESTARTING].includes(updaterCtl.getState()))) {
@@ -4728,6 +4729,10 @@ async function runFixFlow(event) {
   return {
     success: true,
     partial: verdict.partial,
+    // Only the live terminal IPC reply carries this process-local sequence.
+    // A probe may have printed YES before timing out or exiting nonzero.
+    verifiedRepairId: !vprobeFailed && verifiedForExplore(verify, receipt, steps, warnings)
+      ? ++verifiedRepairSequence : null,
     steps,
     warnings,
     receipt

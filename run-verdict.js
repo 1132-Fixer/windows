@@ -82,6 +82,16 @@ function profsvcRefreshResult(stdout) {
   return m ? m[1] : '';
 }
 
+// The legacy success verdict alone does not establish a verified repair.
+function verifiedForExplore(probe, receipt, steps, warnings) {
+  return probe?.code === 0 && !probe.timedOut && !probe.errorCode &&
+    receipt?.zoomRelaunch === 'confirmed' && receipt.camera === 'OK' && receipt.microphone === 'OK' &&
+    Array.isArray(warnings) && warnings.length === 0 && Array.isArray(steps) &&
+    steps.every(step => step?.outcome === 'ok') &&
+    ['close-sessions', 'data-clear', 'profile-service-health', 'create-account', 'launch-zoom',
+      'profile-setup', 'zoom-config', 'consent', 'relaunch'].every(id => steps.some(step => step.id === id));
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { VERDICT_HEADERS, computeRunVerdict, deletionOutcome, consentOutcome, profsvcRefreshResult };
+  module.exports = { verifiedForExplore, VERDICT_HEADERS, computeRunVerdict, deletionOutcome, consentOutcome, profsvcRefreshResult };
 }
