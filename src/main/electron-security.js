@@ -117,7 +117,6 @@ const EXPLORE_DESTINATIONS = Object.freeze({
   pnpDirectory: 'https://botify-network.com/apps/pnp-directory',
   pnpLive: 'https://botify-network.com/apps/pnp-directory-live',
   emojiGenerator: 'https://botify-network.com/apps/emoji-generator-bot',
-  makeItGif: 'https://botify-network.com/apps/makeitgif',
   waveportSync: 'https://botify-network.com/waveport#sync',
   waveportPlayer: 'https://botify-network.com/waveport#player',
 });

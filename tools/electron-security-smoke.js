@@ -132,12 +132,12 @@ console.log('electron-security-smoke: Explore destinations (directive 2026-08-23
     pnpDirectory: 'https://botify-network.com/apps/pnp-directory',
     pnpLive: 'https://botify-network.com/apps/pnp-directory-live',
     emojiGenerator: 'https://botify-network.com/apps/emoji-generator-bot',
-    makeItGif: 'https://botify-network.com/apps/makeitgif',
     waveportSync: 'https://botify-network.com/waveport#sync',
     waveportPlayer: 'https://botify-network.com/waveport#player',
   };
   check(Object.keys(es.EXPLORE_DESTINATIONS).sort().join(',') === Object.keys(WANT).sort().join(','),
-    'exactly the eleven approved destination keys');
+    'exactly the ten approved destination keys');
+  check(!es.exploreDestinationUrl('makeItGif'), 'retired Explore key does not resolve');
   for (const [key, url] of Object.entries(WANT)) {
     check(es.exploreDestinationUrl(key) === url, `${key} resolves only to ${url}`);
   }
@@ -193,7 +193,7 @@ console.log('electron-security-smoke: Explore destinations (directive 2026-08-23
   // as membership, because a reordering is invisible to a set check and
   // is exactly what a careless edit produces.
   check(messages.EXPLORE_VIEW.map(d => d.id).join(',') ===
-        'fixer,botify,primeHosting,gifDirectory,guard,pnpDirectory,pnpLive,emojiGenerator,makeItGif,waveportSync,waveportPlayer',
+        'fixer,botify,primeHosting,gifDirectory,guard,pnpDirectory,pnpLive,emojiGenerator,waveportSync,waveportPlayer',
     'destination order matches the approved hierarchy');
 
   const byId = Object.fromEntries(messages.EXPLORE_VIEW.map(d => [d.id, d]));
@@ -206,7 +206,6 @@ console.log('electron-security-smoke: Explore destinations (directive 2026-08-23
     pnpDirectory: ['PnP Directory', 'Find groups', 'community'],
     pnpLive: ['PnP Directory Live', 'See live activity', 'community'],
     emojiGenerator: ['Emoji Generator Bot', 'Create custom emoji', 'media'],
-    makeItGif: ['MakeItGIF', 'Turn videos into GIFs', 'media'],
     waveportSync: ['WavePort Sync', 'Sync your SoundCloud library', 'media'],
     waveportPlayer: ['WavePort Player', 'Play local music', 'media'],
   };
@@ -257,7 +256,6 @@ console.log('electron-security-smoke: Explore destinations (directive 2026-08-23
     pnpDirectory: '22c3ccea26e32f8bb40e6113fc7935180b1388e70aede436e0c3d2c2615490f6',
     pnpLive: 'a8a7aeeabc394a378a2ae3af45806c7c8c0dac3fc0268e4e48be8be9f0cfda6d',
     emojiGenerator: 'ec481536d7abb9e4f568d6015051ec7b2b428587113925ade427d1c3a0ce7540',
-    makeItGif: '93593637fd4cc62f3a2e052e724f3cfb88513202fdce0222f78df9b97137eaaa',
     waveportSync: 'be87afd3072b1f71087e06ee02df0378424a8d8c9d2a3b223b978073727c62ce',
     waveportPlayer: '882ace21510bb62355944c571c268864ef37dce70da76d3fd3c255ea15795d28',
   };
@@ -268,7 +266,7 @@ console.log('electron-security-smoke: Explore destinations (directive 2026-08-23
       `${id} uses the reviewed artwork`);
   }
   // The three logos supplied on issue #185, at their canonical paths.
-  for (const asset of ['make-it-gif.png', 'gif-directory.png', 'prime-hosting.png']) {
+  for (const asset of ['gif-directory.png', 'prime-hosting.png']) {
     check(fs.existsSync(path.join(ROOT, 'assets/explore', asset)), `supplied asset ${asset} is in the repo`);
     check(messages.EXPLORE_VIEW.some(d => d.icon === 'assets/explore/' + asset),
       `supplied asset ${asset} is actually used by a destination`);

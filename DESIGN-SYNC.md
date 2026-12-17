@@ -148,7 +148,7 @@ ORGANIZATIONS & SERVICES
 COMMUNITY
   Botify Guard        PnP Directory         PnP Directory Live
 CREATIVE TOOLS & MUSIC
-  Emoji Generator Bot    MakeItGIF
+  Emoji Generator Bot
   WavePort Sync          WavePort Player
 ```
 
@@ -181,9 +181,8 @@ URL — not even a different path on an approved host.
 | 6 | `pnpDirectory` | PnP Directory | Find groups | community | `https://botify-network.com/apps/pnp-directory` |
 | 7 | `pnpLive` | PnP Directory Live | See live activity | community | `https://botify-network.com/apps/pnp-directory-live` |
 | 8 | `emojiGenerator` | Emoji Generator Bot | Create custom emoji | media | `https://botify-network.com/apps/emoji-generator-bot` |
-| 9 | `makeItGif` | MakeItGIF | Turn videos into GIFs | media | `https://botify-network.com/apps/makeitgif` |
-| 10 | `waveportSync` | WavePort Sync | Sync your SoundCloud library | media | `https://botify-network.com/waveport#sync` |
-| 11 | `waveportPlayer` | WavePort Player | Play local music | media | `https://botify-network.com/waveport#player` |
+| 9 | `waveportSync` | WavePort Sync | Sync your SoundCloud library | media | `https://botify-network.com/waveport#sync` |
+| 10 | `waveportPlayer` | WavePort Player | Play local music | media | `https://botify-network.com/waveport#player` |
 
 The December 2026 [network directory](https://botify-network.com/apps)
 lists nine live products, including 1132 Fixer. The network and hosting
@@ -241,7 +240,7 @@ version and the full disclosure can share a line at the default width.
 
 ### One-screen acceptance contract
 
-The resized 828×630 and 1280×900 views must show all 11 destinations
+The resized 828×630 and 1280×900 views must show all 10 destinations
 without scrolling. Keep at least 14 pixels below the final row. At smaller
 sizes every card must remain reachable without horizontal scrolling.
 Measure the normal and minimum window sizes at 100%, 125%, 150% and 200%.
