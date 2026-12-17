@@ -161,7 +161,7 @@ const OPENED = [];   // destination ids the mocked IPC was asked to open
     });
 
     const fail = (msg) => failures.push(`[${vp.name}] ${msg}`);
-    const EXPECT_ORDER = ['fixer', 'botify', 'primeHosting', 'gifDirectory', 'guard', 'pnpDirectory', 'pnpLive', 'emojiGenerator', 'makeItGif', 'waveportSync', 'waveportPlayer'];
+    const EXPECT_ORDER = ['fixer', 'botify', 'primeHosting', 'gifDirectory', 'guard', 'pnpDirectory', 'pnpLive', 'emojiGenerator', 'waveportSync', 'waveportPlayer'];
 
     if (JSON.stringify(m.order) !== JSON.stringify(EXPECT_ORDER)) fail(`order ${JSON.stringify(m.order)}`);
     const guard = await page.locator('[data-explore="guard"]').innerText();
@@ -240,7 +240,7 @@ const OPENED = [];   // destination ids the mocked IPC was asked to open
       const gap = (m.cardBox.y + m.cardBox.h) - m.lastRowBottom;
       if (gap < 14) fail(`last row ends ${gap}px above the modal bottom border, contract requires >= 14px`);
       if (m.cardBoxes.length !== 10) fail(`${m.cardBoxes.length} secondary cards rendered, expected 10`);
-      if (m.order.length !== 11) fail(`${m.order.length} destinations rendered, expected 11`);
+      if (m.order.length !== 10) fail(`${m.order.length} destinations rendered, expected 10`);
     }
     // Never hide required content behind an overflow rule, at any size.
     if (m.hiddenOverflow.length) fail(`content clipped by overflow:hidden on ${m.hiddenOverflow.join(', ')}`);

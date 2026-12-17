@@ -435,8 +435,6 @@ const EXPLORE_VIEW = [
     icon: 'assets/explore/pnp-directory-live.png', accent: null, featured: false },
   { id: 'emojiGenerator', name: 'Emoji Generator Bot', description: 'Create custom emoji', category: 'media',
     icon: 'assets/explore/emojiGenerator.png', accent: null, featured: false },
-  { id: 'makeItGif', name: 'MakeItGIF', description: 'Turn videos into GIFs', category: 'media',
-    icon: 'assets/explore/make-it-gif.png', accent: null, featured: false },
   { id: 'waveportSync', name: 'WavePort Sync', description: 'Sync your SoundCloud library', category: 'media',
     icon: 'assets/explore/waveport-sync.png', accent: null, featured: false },
   { id: 'waveportPlayer', name: 'WavePort Player', description: 'Play local music', category: 'media',

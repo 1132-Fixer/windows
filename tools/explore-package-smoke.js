@@ -4,14 +4,14 @@
 /**
  * Packaged-resource verification for the Explore logos (issue #185).
  *
- * The three supplied logos are useless if they do not ship. This proves,
+ * The two supplied logos are useless if they do not ship. This proves,
  * against the REAL electron-builder output, that every icon the Explore
  * catalog references is inside app.asar, byte-identical to the repository
  * copy, and reachable by its exact case.
  *
  * Case matters and is easy to get wrong: the repository and the packaged
  * archive are both case-sensitive on Linux CI, while a Windows developer's
- * filesystem is not — so `Make-It-GIF.png` would work locally and fail in
+ * filesystem is not — so `GIF-Directory.png` would work locally and fail in
  * CI and in the archive.
  *
  * Run:  node tools/explore-package-smoke.js
@@ -89,13 +89,13 @@ try {
     const repo = crypto.createHash('md5').update(fs.readFileSync(path.join(ROOT, d.icon))).digest('hex');
     check(packed === repo, `${d.icon} ships byte-identical (${repo.slice(0, 8)})`);
   }
-  // The three logos supplied on the issue, named explicitly so a rename
+  // The two logos supplied on the issue, named explicitly so a rename
   // cannot quietly drop one while the catalog still looks complete.
-  for (const asset of ['assets/explore/make-it-gif.png',
-                       'assets/explore/gif-directory.png',
+  for (const asset of ['assets/explore/gif-directory.png',
                        'assets/explore/prime-hosting.png']) {
     check(!!lookup(header, asset), `supplied logo ${path.basename(asset)} is in the packaged app`);
   }
+  check(!lookup(header, 'assets/explore/make-it-gif.png'), 'retired Explore logo is absent');
 } finally {
   fs.closeSync(fd);
 }
