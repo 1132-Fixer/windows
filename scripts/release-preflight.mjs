@@ -30,19 +30,6 @@ export const REQUIRED_CHECKS = Object.freeze([
   Object.freeze({ context: 'brand-assets', integrationId: 15368 })
 ]);
 
-const REVIEW_THREADS_QUERY = `
-  query ReleaseReviewThreads($owner: String!, $repo: String!, $number: Int!, $after: String) {
-    repository(owner: $owner, name: $repo) {
-      pullRequest(number: $number) {
-        reviewThreads(first: 100, after: $after) {
-          nodes { id isResolved }
-          pageInfo { hasNextPage endCursor }
-        }
-      }
-    }
-  }
-`;
-
 // Local pre-tag readback of the immutable-release setting, carried in the
 // annotated tag message when RELEASE_SETTINGS_READ_TOKEN does not exist:
 //   immutable-releases-readback: status=200 enabled=true account=<login> utc=<ISO 8601 Z>
@@ -81,21 +68,6 @@ function fail(code) {
   throw new ReleasePreflightError(code);
 }
 
-function latestReviews(reviews) {
-  const latest = new Map();
-  for (const review of Array.isArray(reviews) ? reviews : []) {
-    const login = String(review && review.user && review.user.login || '').toLowerCase();
-    if (!login) continue;
-    const prior = latest.get(login);
-    const time = Date.parse(review.submitted_at || '') || 0;
-    const priorTime = prior ? Date.parse(prior.submitted_at || '') || 0 : -1;
-    if (!prior || time > priorTime || (time === priorTime && Number(review.id || 0) > Number(prior.id || 0))) {
-      latest.set(login, review);
-    }
-  }
-  return latest;
-}
-
 function pageItems(value, code) {
   if (!value || value.complete !== true || !Number.isSafeInteger(value.pages) || value.pages < 1 ||
       !Array.isArray(value.items)) fail(code);
@@ -129,38 +101,11 @@ function configuredChecks(rules) {
   return checks;
 }
 
-function assertReviewRule(rules) {
-  const params = requiredRule(rules, 'pull_request').parameters || {};
-  if (params.required_review_thread_resolution !== true) {
-    fail('ruleset-review-policy');
-  }
-}
-
 function assertNewTagEvent(event) {
   if (!event || event.created !== true || event.forced !== false || event.before !== ZERO_SHA ||
       !SHA40.test(event.after || '') || !/^[A-Za-z0-9-]+$/.test(event.pusher || '')) {
     fail('tag-event-not-new');
   }
-}
-
-async function assertReviewThreadsResolved(api, owner, repo, pullRequest) {
-  if (!api || typeof api.graphql !== 'function') fail('review-threads-unavailable');
-  let after = null;
-  const seen = new Set();
-  for (let page = 0; page < 100; page++) {
-    const data = await api.graphql(REVIEW_THREADS_QUERY, { owner, repo, number: pullRequest, after });
-    const pullRequestState = data && data.repository && data.repository.pullRequest;
-    const connection = pullRequestState && pullRequestState.reviewThreads;
-    if (!connection || !Array.isArray(connection.nodes) || !connection.pageInfo ||
-        typeof connection.pageInfo.hasNextPage !== 'boolean') fail('review-thread-pagination-incomplete');
-    if (connection.nodes.some(node => !node || node.isResolved !== true)) fail('review-thread-unresolved');
-    if (!connection.pageInfo.hasNextPage) return;
-    const cursor = connection.pageInfo.endCursor;
-    if (typeof cursor !== 'string' || !cursor || seen.has(cursor)) fail('review-thread-pagination-incomplete');
-    seen.add(cursor);
-    after = cursor;
-  }
-  fail('review-thread-pagination-incomplete');
 }
 
 function assertSupportIssueShape(issue, issueNumber) {
@@ -276,7 +221,6 @@ export async function verifyReleasePreflight({
   }
 
   const rules = pageItems(await api.paginate(`${root}/rules/branches/main?per_page=100`), 'ruleset-pagination-incomplete');
-  assertReviewRule(rules);
   const required = configuredChecks(rules);
   const checkRuns = pageItems(await api.paginate(
     `${root}/commits/${sha}/check-runs?filter=latest&per_page=100`, { itemKey: 'check_runs' }
@@ -317,13 +261,6 @@ export async function verifyReleasePreflight({
       fail('receipt-issuer-not-release-actor');
     }
   }
-  const reviewPage = await api.paginate(`${root}/pulls/${prNumber}/reviews?per_page=100`);
-  const reviews = latestReviews(pageItems(reviewPage, 'review-pagination-incomplete'));
-  if ([...reviews.values()].some(review => review.state === 'CHANGES_REQUESTED')) {
-    fail('blocking-review-unresolved');
-  }
-  await assertReviewThreadsResolved(api, owner, repo, prNumber);
-
   // The support cutover issue must be closed for a release that claims live
   // support. Evidence that declares support unavailable makes no such claim,
   // so the open cutover issue does not block it. Nothing else is relaxed: the

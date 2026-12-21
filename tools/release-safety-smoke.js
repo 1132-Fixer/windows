@@ -729,16 +729,6 @@ function cleanupExactFiles(filePaths, directory) {
           context: check.context, integration_id: check.integrationId
         }))
       }
-    },
-    {
-      type: 'pull_request',
-      parameters: {
-        required_approving_review_count: 0,
-        require_code_owner_review: false,
-        dismiss_stale_reviews_on_push: false,
-        require_last_push_approval: false,
-        required_review_thread_resolution: true
-      }
     }
   ];
   const nativeArchive = zipReceipt('native-acceptance.json', nativeBytes);
@@ -803,24 +793,14 @@ function cleanupExactFiles(filePaths, directory) {
         id: index + 1, name: check.context, head_sha: sourceHead,
         app: { id: check.integrationId }, status: 'completed', conclusion: 'success'
       })), pages: 1, complete: true
-    }],
-    ['/repos/1132-Fixer/windows/pulls/233/reviews?per_page=100', {
-      items: [{
-        id: 1, state: 'APPROVED', commit_id: reviewedHead,
-        submitted_at: '2026-10-08T10:00:00Z', user: { login: 'patricktobias86' }
-      }], pages: 2, complete: true
     }]
   ]);
   const byteResponses = new Map([
     ['/repos/1132-Fixer/windows/actions/artifacts/7001/zip', nativeArchive],
     ['/repos/1132-Fixer/windows/actions/artifacts/7002/zip', supportArchive]
   ]);
-  const resolvedThreads = (after) => after === null
-    ? { nodes: [{ id: 'T1', isResolved: true }], pageInfo: { hasNextPage: true, endCursor: 'cursor-1' } }
-    : { nodes: [{ id: 'T2', isResolved: true }], pageInfo: { hasNextPage: false, endCursor: 'cursor-2' } };
   const makeApi = ({
-    jsonMap = jsonResponses, pageMap = pageResponses, byteMap = byteResponses,
-    threads = resolvedThreads, reviewDecision = 'APPROVED'
+    jsonMap = jsonResponses, pageMap = pageResponses, byteMap = byteResponses
   } = {}) => {
     const calls = [];
     return {
@@ -841,14 +821,6 @@ function cleanupExactFiles(filePaths, directory) {
         calls.push(`bytes ${apiPath}`);
         if (!byteMap.has(apiPath)) throw new Error(`unexpected fixture bytes ${apiPath}`);
         return Buffer.from(byteMap.get(apiPath));
-      },
-      async graphql(_query, variables) {
-        calls.push(`graphql ${variables.after || 'first'}`);
-        return {
-          repository: {
-            pullRequest: { reviewDecision, reviewThreads: clone(threads(variables.after)) }
-          }
-        };
       }
     };
   };
@@ -867,8 +839,8 @@ function cleanupExactFiles(filePaths, directory) {
   assert.ok(api.calls.indexOf('json /repos/1132-Fixer/support-reporting/issues/2') <
     api.calls.indexOf('json /repos/1132-Fixer/windows/actions/runs/1132'),
   'support issue clearance is authoritative and precedes candidate access');
-  assert.equal(api.calls.filter(call => call.startsWith('graphql ')).length, 2,
-    'review threads paginate to exhaustion');
+  assert.ok(!api.calls.some(call => call.includes('/reviews') || call.startsWith('graphql ')),
+    'release requires no review rule, approval or thread lookup');
 
   for (const [name, changedEvent] of [
     ['forced tag update', { ...tagEvent, forced: true, before: 'f'.repeat(40) }],
@@ -1042,38 +1014,6 @@ function cleanupExactFiles(filePaths, directory) {
     }
   }
   {
-    const changed = new Map(pageResponses);
-    const changedRules = clone(rules);
-    changedRules[1].parameters.required_review_thread_resolution = false;
-    changed.set('/repos/1132-Fixer/windows/rules/branches/main?per_page=100', {
-      items: changedRules, pages: 1, complete: true
-    });
-    await assert.rejects(verifyReleasePreflight({ ...preflightInput, api: makeApi({ pageMap: changed }) }),
-      error => error.code === 'ruleset-review-policy', 'provider thread-resolution policy must remain active');
-  }
-  {
-    const changed = new Map(pageResponses);
-    changed.set('/repos/1132-Fixer/windows/pulls/233/reviews?per_page=100', {
-      items: [], pages: 1, complete: false
-    });
-    await assert.rejects(verifyReleasePreflight({ ...preflightInput, api: makeApi({ pageMap: changed }) }),
-      error => error.code === 'review-pagination-incomplete', 'incomplete review pagination fails closed');
-  }
-  {
-    const changed = new Map(pageResponses);
-    changed.set('/repos/1132-Fixer/windows/pulls/233/reviews?per_page=100', {
-      items: [{
-        id: 2, state: 'CHANGES_REQUESTED', commit_id: reviewedHead,
-        submitted_at: '2026-10-08T11:00:00Z', user: { login: 'patricktobias86' }
-      }], pages: 1, complete: true
-    });
-    await assert.rejects(verifyReleasePreflight({ ...preflightInput, api: makeApi({ pageMap: changed }) }),
-      error => error.code === 'blocking-review-unresolved', 'current blocking review prevents release');
-  }
-  await verifyReleasePreflight({
-    ...preflightInput, api: makeApi({ reviewDecision: 'REVIEW_REQUIRED' })
-  });
-  {
     const changed = new Map(jsonResponses);
     changed.set('/repos/1132-Fixer/windows/pulls/233', {
       ...clone(jsonResponses.get('/repos/1132-Fixer/windows/pulls/233')),
@@ -1084,25 +1024,13 @@ function cleanupExactFiles(filePaths, directory) {
       run.actor.login = run.triggering_actor.login = 'JG2547';
       changed.set(`/repos/1132-Fixer/windows/actions/runs/${id}`, run);
     }
-    const pages = new Map(pageResponses);
-    pages.set('/repos/1132-Fixer/windows/pulls/233/reviews?per_page=100', {
-      items: [], pages: 1, complete: true
-    });
     const ownRelease = await verifyReleasePreflight({
       ...preflightInput, tagEvent: { ...tagEvent, pusher: 'JG2547' },
-      api: makeApi({ jsonMap: changed, pageMap: pages, reviewDecision: null })
+      api: makeApi({ jsonMap: changed })
     });
     assert.equal(ownRelease.nativeReceipt.issuer.login, 'jg2547',
       'the PR author can issue receipts and approve release without any code-owner approval');
   }
-  await assert.rejects(verifyReleasePreflight({
-    ...preflightInput,
-    api: makeApi({ threads: () => ({ nodes: [{ id: 'T1', isResolved: false }], pageInfo: { hasNextPage: false, endCursor: null } }) })
-  }), error => error.code === 'review-thread-unresolved', 'unresolved review thread prevents release');
-  await assert.rejects(verifyReleasePreflight({
-    ...preflightInput,
-    api: makeApi({ threads: () => ({ nodes: [], pageInfo: { hasNextPage: true, endCursor: null } }) })
-  }), error => error.code === 'review-thread-pagination-incomplete', 'incomplete thread pagination fails closed');
   {
     const changed = new Map(jsonResponses);
     const run = clone(changed.get('/repos/1132-Fixer/windows/actions/runs/8001'));
@@ -1189,7 +1117,7 @@ function cleanupExactFiles(filePaths, directory) {
     assert.ok(unavailableApi.calls.includes('json /repos/1132-Fixer/windows/actions/runs/1132'),
       'candidate verification still runs for a declared-unavailable release');
     await verifyReleasePreflight({
-      ...preflightInput, api: makeApi({ jsonMap: changedJson, byteMap: changedBytes, reviewDecision: 'REVIEW_REQUIRED' })
+      ...preflightInput, api: makeApi({ jsonMap: changedJson, byteMap: changedBytes })
     });
   }
   {

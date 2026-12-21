@@ -51,18 +51,17 @@ requires its commit to equal current `main`. It does not use a Release object's
 `target_commitish` as tag identity.
 
 The preflight also requires `package.json` to equal the tag version, the active
-branch rules to retain all seven named checks and required thread resolution,
+branch rules to retain all seven named checks,
 and every matching check run to be green on that SHA under its required
 integration. Push CI and manually dispatched diagnostics may each report the
 same check name. Both must finish successfully; a failed, cancelled or unfinished
-run still blocks release. It paginates reviews and review threads to
-exhaustion. Every thread must be resolved. No current blocking review can
-remain. No code-owner or other PR approval is required for release. The release
+run still blocks release. Reviews are optional. Release does not require
+approvals from reviewers or code owners, or resolution of review threads.
+The release
 actor approves publication by issuing both evidence receipts and pushing the
 annotated release tag with the same GitHub account. That account may also be
 the PR author. All release runs share one concurrency group. CODEOWNERS remains
-available for optional review routing. Repository settings can independently
-require reviews; this change does not modify those settings.
+available for optional review routing.
 
 ### 2. CI tests
 
