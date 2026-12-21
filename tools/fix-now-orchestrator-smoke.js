@@ -102,87 +102,10 @@ check(messages.WIZARD.FAIL_TITLE === "Couldn't complete the fix", 'failure title
   check(paints === 1, 'render once after a stage transition');
 }
 
-// Exercise the shipped frame callbacks without starting Electron or a repair.
-{
-  const vm = require('node:vm');
-  const frames = [];
-  const events = [];
-  const listeners = new Map();
-  const target = {
-    addEventListener: (name, fn) => listeners.set(name, fn),
-    removeEventListener: name => listeners.delete(name)
-  };
-  let focused = true;
-  let blocked = false;
-  let changed;
-  const env = {
-    advisoryWarnings: require('../run-verdict').advisoryWarnings,
-    window: target,
-    MutationObserver: class {
-      constructor(fn) { changed = fn; }
-      observe() {}
-      disconnect() { changed = null; }
-    },
-    isRunning: false, paneRevision: 1, exploreRequest: 0, detailsOpen: () => false,
-    document: {
-      ...target, hasFocus: () => focused,
-      documentElement: { dataset: { fixOutcome: 'success' } },
-      body: { dataset: { compactState: 'success' } }, querySelector: () => blocked
-    },
-    launchBtn: { getClientRects: () => [{}], focus: () => events.push('focus') }, openExplore: () => events.push('dialog'),
-    requestAnimationFrame: cb => { frames.push(cb); return cb; },
-    cancelAnimationFrame: cb => frames.splice(frames.indexOf(cb), 1)
-  };
-  vm.runInNewContext(renderer.slice(renderer.indexOf('let lastExploreRepair'), renderer.indexOf('let exploreOpener')), env);
-  const result = { success: true, partial: false, receipt: { zoomRelaunch: 'confirmed' }, verifiedRepairId: 1 };
-  for (const invalid of [{ success: false }, { partial: true }, { cancelled: true }, { restored: true },
-    { cancelTooLate: true }, { warnings: [{}] }, { receipt: null }, { verifiedRepairId: undefined }]) {
-    env.offerExplore({ ...result, ...invalid });
-    result.verifiedRepairId++;
-  }
-  check(!frames.length, 'Invalid or replayed outcomes cannot schedule discovery');
-  env.offerExplore(result);
-  env.offerExplore(result);
-  frames.shift()();
-  check(frames.length === 1 && !events.length, 'Complete gets a frame before the chooser');
-  frames.shift()();
-  env.offerExplore(result);
-  check(!frames.length && events.join() === 'focus,dialog', 'Exactly one dialog with a focus return target');
-  env.offerExplore({ ...result, verifiedRepairId: 10 });
-  frames.shift()();
-  env.paneRevision++;
-  frames.shift()();
-  check(events.length === 2, 'A newer pane invalidates a queued offer');
-  env.offerExplore({ ...result, verifiedRepairId: 11 });
-  frames.shift()();
-  frames.shift()();
-  check(events.length === 4, 'A new repair can open the chooser again');
-  blocked = true;
-  env.offerExplore({ ...result, verifiedRepairId: 12, warnings: [{ code: 'dpapi_seal_failed' }] });
-  frames.shift()();
-  check(!frames.length && events.length === 4, 'Overlapping dialog defers without polling');
-  blocked = false;
-  changed();
-  frames.shift()();
-  focused = false;
-  listeners.get('blur')();
-  frames.shift()();
-  check(!frames.length && events.length === 4, 'Losing focus defers the second frame');
-  focused = true;
-  listeners.get('focus')();
-  frames.shift()();
-  frames.shift()();
-  check(events.length === 6 && !listeners.size && !changed, 'Regaining focus waits for paint and releases listeners');
-  env.document.body.dataset.compactState = 'fixing';
-  env.offerExplore({ ...result, verifiedRepairId: 13 });
-  frames.shift()();
-  env.document.body.dataset.compactState = 'success';
-  changed();
-  frames.shift()();
-  env.cancelExploreOffer();
-  check(!frames.length && !listeners.size && !changed && events.length === 6, 'Manual Explore cancels a pending offer');
-  check(renderer.includes('if (!partial) offerExplore(result);'), 'A shortcut failure does not override the repair verdict');
-}
+// Only the definition and the About click binding may reference openExplore.
+check((renderer.match(/\bopenExplore\b/g) || []).length === 2 &&
+  renderer.includes("document.getElementById('btnExplore').addEventListener('click', openExplore);"),
+  'Only the Explore button in About can open the chooser');
 
 if (failures) {
   console.error(`fix-now-orchestrator-smoke: ${failures} failure(s)`);

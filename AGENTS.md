@@ -80,8 +80,8 @@ this file.
   PowerShell or stack traces on the primary surface (details go behind
   **View details**). Footer shows only version, the exact line
   `Independent project. Not affiliated with Zoom.`, Support, Feedback and
-  About. About is the only manual Explore entry. A freshly verified repair
-  opens Explore once after Complete paints. Closing returns to Complete.
+  About. Explore opens only from About. A verified repair leaves Complete
+  visible. Closing Explore returns focus to About.
   No external destination opens without a click.
 - Screen composition: static 56px header (Back on the Details view only,
   centered product mark, Exit), one centered column capped at 420px, static

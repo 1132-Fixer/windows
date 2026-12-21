@@ -12,7 +12,7 @@
  *
  *   - the visible controls on every screen are exactly the screen-actions.js
  *     allowlist (positive AND negative: nothing from another state leaks);
- *   - only a verified repair opens Explore automatically, with Escape back to Complete;
+ *   - verified repairs stay on Complete and Explore opens only from About;
  *   - no document scroll, no nested scroll, no element outside the viewport,
  *     no footer collision, at the default and minimum window and at 125% /
  *     150% device scale;
@@ -485,15 +485,10 @@ async function newPage(browser, vp) {
     await page.keyboard.press('Escape');
     // Complete.
     await page.evaluate(() => window.__mock.resolveFix(window.__mock.fix));
-    await page.waitForSelector('#exploreOverlay.show', { timeout: 4000 });
-    check(await page.evaluate(() => document.body.dataset.compactState === 'success' && !window.__mock.openedDestination),
-      'Verified repair opens only the chooser over Complete');
-    await shot(page, tag + '-03-auto-explore');
-    await page.keyboard.press('Escape');
-    await page.waitForSelector('#exploreOverlay.show', { state: 'hidden' });
-    check(await page.evaluate(() => document.activeElement.id === 'launchBtn'), 'Escape restores Open Zoom');
     await waitState(page, 'success');
     await page.waitForTimeout(300);
+    check(await page.isHidden('#exploreOverlay'), 'Verified repair leaves Complete visible without Explore');
+    check(await page.evaluate(() => !window.__mock.openedDestination), 'Verified repair opens no website');
     f = await facts(page);
     await shot(page, `${tag}-03-complete`);
     check(f.title === 'Complete', `${tag}: Complete title`);

@@ -50,10 +50,7 @@ const WIZ_PANES = {
   notice:   document.getElementById('wizNotice')
 };
 
-let paneRevision = 0;
 function setWizardPane(name) {
-  cancelExploreOffer();
-  paneRevision++;
   for (const [key, el] of Object.entries(WIZ_PANES)) {
     el.classList.toggle('active', key === name);
   }
@@ -1267,7 +1264,6 @@ async function runFix() {
         showNoticePane('ok', WIZARD.SUCCESS_TITLE, WIZARD.SUCCESS_SUB);
       }
       setActions(outcomeActions);
-      if (!partial) offerExplore(result);
     } else {
       const res = result || {};
       addFileItem(`FIX FAILED: ${friendlyError(res.error)}`, 'failed');
@@ -2417,69 +2413,8 @@ function buildExplore() {
 }
 buildExplore();
 
-// Only runFix can submit a new result. Painting, focus and restored state
-// never submit one. The compact shell paints Complete on its own frame.
-let lastExploreRepair = 0;
-let pendingExplore = null;
-function cancelExploreOffer() {
-  if (pendingExplore) pendingExplore();
-}
-
-function offerExplore(result) {
-  const id = result.verifiedRepairId;
-  if (!Number.isSafeInteger(id) || id <= lastExploreRepair) return;
-  cancelExploreOffer();
-  lastExploreRepair = id;
-  if (result.success !== true || result.partial !== false || result.cancelled ||
-      result.cancelTooLate || result.restored || !advisoryWarnings(result.warnings ?? []) ||
-      result.receipt?.zoomRelaunch !== 'confirmed') return;
-  const revision = paneRevision;
-  const ready = () => !isRunning && !detailsOpen() && !document.hidden && document.hasFocus() &&
-    document.body.dataset.compactState === 'success' && !launchBtn.hidden && !launchBtn.disabled &&
-    launchBtn.getClientRects().length > 0 &&
-    !document.querySelector('.fb-overlay.show, .fix-confirm-overlay:not([hidden]), .compact-exit-overlay:not([hidden])');
-  let frame = null;
-  let painted = false;
-  const observer = new MutationObserver(schedule);
-  function stop() {
-    observer.disconnect();
-    window.removeEventListener('focus', schedule);
-    window.removeEventListener('blur', schedule);
-    document.removeEventListener('visibilitychange', schedule);
-    if (frame !== null) cancelAnimationFrame(frame);
-    pendingExplore = null;
-  }
-  function schedule() {
-    if (pendingExplore !== stop) return;
-    if (!ready()) painted = false;
-    if (frame === null) frame = requestAnimationFrame(check);
-  }
-  function check() {
-    frame = null;
-    if (pendingExplore !== stop) return;
-    if (revision !== paneRevision || document.documentElement.dataset.fixOutcome !== 'success') return stop();
-    if (!ready()) { painted = false; return; }
-    if (!painted) {
-      painted = true;
-      frame = requestAnimationFrame(check);
-      return;
-    }
-    stop();
-    launchBtn.focus();
-    openExplore();
-  }
-  pendingExplore = stop;
-  observer.observe(document.body, { subtree: true, attributes: true,
-    attributeFilter: ['class', 'hidden', 'disabled', 'data-view', 'data-compact-state'] });
-  window.addEventListener('focus', schedule);
-  window.addEventListener('blur', schedule);
-  document.addEventListener('visibilitychange', schedule);
-  schedule();
-}
-
 let exploreOpener = null;
 function openExplore() {
-  cancelExploreOffer();
   exploreOpener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
   exploreStatus.textContent = '';
   exploreStatus.className = 'fb-status';
@@ -2498,8 +2433,6 @@ function closeExplore() {
   exploreOverlay.classList.remove('show');
   if (aboutOverlay) aboutOverlay.hidden = true;
   if (releaseExploreTrap) { releaseExploreTrap(); releaseExploreTrap = null; }
-  // Back to whatever opened it: the completed-repair offer, or the footer
-  // About control when it came from the About dialog.
   const opener = exploreOpener && document.contains(exploreOpener) && !exploreOpener.hidden && exploreOpener.id !== 'btnExplore' ? exploreOpener : document.getElementById('aboutBtn');
   exploreOpener = null;
   if (opener) opener.focus();

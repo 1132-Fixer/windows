@@ -111,8 +111,9 @@ node tools/ready-screen-capture.js --out artifacts/ready-screen
 Renders the real `index.html`, `renderer.js` and shell with a mocked
 `window.electronAPI`, drives Checking, Ready, Fixing, Complete, Unable and
 Blocked through the real renderer paths at 520×600 (100/125/150 %), 520×560
-and 440×520, and asserts per screen: only the allowed controls are visible,
-Explore opens once on verified success and Escape restores Open Zoom.
+and 440×520, and checks that each screen shows only its allowed controls.
+A verified repair leaves Complete visible. Open Explore from About and
+press Escape to return focus to About.
 Check for no document or nested scrollbar on the underlying screens, nothing outside
 the viewport, footer not overlapped, focus rings and 24px targets, the
 Details round trip (open, category, Back to details, Back, Escape) with the

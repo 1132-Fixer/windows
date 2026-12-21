@@ -40,8 +40,8 @@ published, so 6.5.0 also contains every change listed under 6.4.1 below.
 
 ### Changed
 
-- After a verified repair, Explore opens once over Complete. Press Escape
-  to return to Open Zoom. Websites open only when you choose a destination.
+- After a verified repair, Complete stays visible. Explore opens only from
+  **About → Explore**. Websites open only when you choose a destination.
 
 - **About → Explore** now lists Botify Guard once, adds PnP Directory,
   PnP Directory Live, WavePort Sync and WavePort Player, and updates
