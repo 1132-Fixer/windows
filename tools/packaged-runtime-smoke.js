@@ -776,11 +776,24 @@ async function run(options = {}) {
     machine: 'LOCALPC', accounts: [{ ...exactAccount, sid: 'malformed' }]
   });
   const uncertainIdentity = await readAccountIdentity({ machine: 'LOCALPC', accounts: [] }, { code: 1 });
+  const timeoutIdentity = await readAccountIdentity({ machine: 'LOCALPC', accounts: [exactAccount] },
+    { timedOut: true, elapsedMs: 40000, startMs: 500 });
+  assert.ok(!timeoutIdentity.verified && timeoutIdentity.reason === 'timeout' &&
+    timeoutIdentity.elapsedMs === 40000 && timeoutIdentity.startMs === 500,
+    'late output cannot authorize repair and the timeout is attributable');
+  assert.equal(uncertainIdentity.reason, 'query_failed');
+  for (const accounts of [null, {}, [{ ...exactAccount, domain: 'OTHER' }]]) {
+    assert.equal((await readAccountIdentity({ machine: 'LOCALPC', accounts })).verified, false,
+      'an invalid inventory cannot prove local absence');
+  }
+  assert.equal((await readAccountIdentity({ machine: 'LOCALPC', accounts: [] })).verified, true);
   assert.ok(absentIdentity.verified && !absentIdentity.exists && !absentIdentity.sid &&
     !invalidIdentity.verified && !invalidIdentity.exists &&
     !uncertainIdentity.verified && !uncertainIdentity.exists,
   'post-delete identity distinguishes proved absence from malformed or failed inventory');
   assert.ok(exact.script.includes('Get-CimInstance Win32_UserAccount') &&
+    exact.script.includes('LocalAccount=TRUE AND Name=') &&
+    exact.script.includes('-OperationTimeoutSec 20') &&
     exact.script.includes('[System.Environment]::MachineName'),
   'SID receipt comes from the local account inventory and machine identity');
   const exactDeleteContext = {};

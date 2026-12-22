@@ -270,13 +270,14 @@ function finalizeStages(outcome) {
   for (const s of STAGE_ORDER) {
     const cur = stageTracker.querySelector(`.stage-pill[data-stage="${s}"]`)?.getAttribute('data-state');
     if (cur === 'active' || cur === 'pending') {
-      if (s === 'receipt') setStageState(s, outcome === 'fail' ? 'fail' : (outcome === 'warn' ? 'warn' : 'done'));
-      else setStageState(s, cur === 'active' ? stateForLeading : 'pending');
+      setStageState(s, cur === 'active' ? stateForLeading : 'pending');
     }
   }
-  // Mark receipt stage explicitly to outcome.
-  setStageState('receipt', outcome === 'fail' ? 'fail' : (outcome === 'warn' ? 'warn' : 'done'));
-  lastStageLabel = STAGE_LABEL.receipt;
+  // Keep the last observed stage on failure. An early stop never reached verification.
+  if (outcome === 'ok') {
+    setStageState('receipt', 'done');
+    lastStageLabel = STAGE_LABEL.receipt;
+  }
   updateFixProgress();
 }
 
