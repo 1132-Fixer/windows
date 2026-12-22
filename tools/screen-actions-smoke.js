@@ -74,6 +74,8 @@ check(!has('ready', 'launchBtn', 'details'), 'Details overlay does not add Open 
 for (const s of STATES) check(!has(s, 'fixBtn') || s !== 'checking', `${s}: Fix now hidden while checking`);
 check(!has('checking', 'fixBtn') && !has('checking', 'detailsBtn'), 'Checking allows Exit only');
 check(!has('blocked', 'fixBtn'), 'Blocked never offers Fix now');
+check(has('blocked', 'startLogonBtn') && !has('ready', 'startLogonBtn'),
+  'Only a blocked scan can offer the Secondary Logon action');
 check(has('blocked', 'elevateBtn') && has('blocked', 'zrDownloadBtn'), 'Blocked allows the elevation and Zoom recovery path');
 check(!has('error', 'fixBtn') && has('error', 'rescanBtn') && has('error', 'supportBtn'),
   'Unable requires a new check and offers Support Report');

@@ -42,6 +42,7 @@ const PROFILE_SERVICE_FAILURE = 'Windows profile services could not be verified,
 
 const FRIENDLY_ERRORS = {
   operator_identity_unverified: 'The app could not verify the signed-in Windows account. Repair stopped before changes. Use Support Report.',
+  helper_sid_unresolved: 'Windows could not verify the local helper account. The repair stopped before it changed the account or its profile. Select Check again. If this happens again, open Support Report.',
   operator_identity_mismatch: 'The app is running under a different account from the signed-in Windows user. Repair stopped before changes. Sign in with the administrator account that will own the helper launcher, then check again.',
   operator_is_helper: 'The signed-in account is the helper that this repair would replace. Repair stopped before changes. Use your usual Windows administrator account.',
   helper_settings_custody_unverified: 'The app could not confirm that its helper settings program stopped. Another reset and update are blocked. Save your work and use Support Report before restarting Windows.',
@@ -294,6 +295,15 @@ const WIZARD_GROUPS = CHECK_ORDER.reduce((groups, c) => {
 }, []);
 
 const WIZARD = {
+  LOGON_START: 'Start Secondary Logon',
+  LOGON_TITLE: 'Secondary Logon',
+  LOGON_QUESTION: 'Start Secondary Logon?',
+  LOGON_DETAIL: 'Windows needs this service to open Zoom with the helper account. This action keeps the Manual startup setting. It does not run the repair.',
+  LOGON_BUTTONS: ['Cancel', 'Start service'],
+  LOGON_FAILURE: 'Could not confirm Secondary Logon',
+  LOGON_RETRY: 'Check again. If the service stays stopped, ask your Windows administrator for help.',
+  LOGON_DISABLED: 'Secondary Logon is disabled. Ask your Windows administrator to check the service policy.',
+  LOGON_STOPPED: 'Start Secondary Logon to let Windows open Zoom with the helper account.',
   // Ready means the tool can run the repair. It is NOT a claim that Zoom
   // error 1132 is absent, that the helper account works, or that Zoom is healthy.
   LEGACY_HELPER_TITLE: 'Run Fix now once to secure the helper account',

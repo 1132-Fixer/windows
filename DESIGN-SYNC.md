@@ -1,5 +1,12 @@
 # Design Sync — 1132 Fixer for Windows
 
+## Secondary Logon
+
+When the administrator scan finds Secondary Logon stopped and set to Manual,
+the blocked screen offers **Start Secondary Logon** and **Check again**.
+The Windows dialog defaults to Cancel. Starting the service keeps its
+startup setting and runs a fresh check. Fix now still needs separate consent.
+
 ## Repair refusal and recovery (#252)
 
 Repair confirmation names both effect scopes: replacing the `user1` account

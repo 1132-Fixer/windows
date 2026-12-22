@@ -100,6 +100,19 @@ check(messages.WIZARD.FAIL_TITLE === "Couldn't complete the fix", 'failure title
   vm.runInNewContext(renderer.slice(renderer.indexOf('function advanceStageTo'), renderer.indexOf('function finalizeStages')), stages);
   stages.advanceStageTo('launch');
   check(paints === 1, 'render once after a stage transition');
+  const state = { prep: 'active', receipt: 'pending' };
+  stages.STAGE_LABEL = { prep: 'Preparing the repair', receipt: 'Verify repair' };
+  stages.stageTracker = { querySelector: selector => ({ getAttribute: () => state[selector.split('"')[1]] }) };
+  stages.setStageState = (name, value) => { state[name] = value; };
+  const start = renderer.indexOf('function finalizeStages');
+  vm.runInNewContext(renderer.slice(start, renderer.indexOf('\n}', start) + 2), stages);
+  stages.advanceStageTo('prep');
+  stages.finalizeStages('fail');
+  check(stages.lastStageLabel === 'Preparing the repair' && state.prep === 'fail' && state.receipt === 'pending',
+    'a failed account lookup never claims verification in the support report');
+  stages.advanceStageTo('receipt');
+  stages.finalizeStages('ok');
+  check(stages.lastStageLabel === 'Verify repair' && state.receipt === 'done', 'completed verification stays visible');
 }
 
 // Only the definition and the About click binding may reference openExplore.

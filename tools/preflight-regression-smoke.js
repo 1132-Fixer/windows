@@ -461,8 +461,10 @@ async function main() {
       check(!pre.ok && !!blocker, `${status}/${startType}: preflight blocks repair`);
       check(pre.info.seclogon.status === status && run.calls.length === 1,
         `${status}/${startType}: preflight preserves observed state without a start attempt`);
-      check(/Services/.test(blocker.message) && /re-check/i.test(blocker.message),
-        `${status}/${startType}: blocker gives a manual action and re-check`);
+      const canStart = status === 'Stopped' && startType === 'Manual';
+      check(canStart ? /Start Secondary Logon/.test(blocker.message) :
+        /Services/.test(blocker.message) && /re-check/i.test(blocker.message),
+        `${status}/${startType}: blocker gives the applicable next action`);
       const repair = harness(probe(inventory(state)));
       const result = await repair.repair();
       check(!result.success && result.error === 'preflight_failed' && repair.destructive.length === 0,
@@ -678,6 +680,45 @@ async function main() {
         'busy or unverified profile blocks account deletion and recreation');
       if (idleFailureAt === 1) check(run.state.disableAttempts === 0 && run.state.cleanupAttempts === 0,
         'initial idle-proof failure starts no account or profile mutation');
+    }
+  }
+  {
+    const begin = source.indexOf("ipcMain.handle('start-secondary-logon'");
+    const end = source.indexOf("ipcMain.handle('preflight'", begin);
+    let handler, calls = 0, choice = 0, elevated = false;
+    const sender = { mainFrame: {} };
+    const event = { sender, senderFrame: sender.mainFrame };
+    let response = { code: 0, stdout: 'SECONDARY_LOGON_RUNNING\r\n' };
+    vm.runInNewContext(source.slice(begin, end), {
+      mainWindow: { webContents: sender, isDestroyed: () => false },
+      ipcMain: { handle: (_, fn) => { handler = fn; } },
+      messages, fixInProgress: false, isElevatedSync: async () => elevated,
+      dialog: { showMessageBoxSync: (_, options) => {
+        assert.equal(options.defaultId, 0);
+        assert.equal(options.cancelId, 0);
+        return choice;
+      } },
+      require: id => require(path.join(ROOT, id)),
+      runPSCapture: async (script, options) => {
+        calls++;
+        assert.match(script, /Get-Service -Name seclogon/);
+        assert.match(script, /StartType -ne 'Manual'.*Status -ne 'Stopped'/);
+        assert.doesNotMatch(script, /Set-Service|sc\.exe|Stop-Service|Restart-Service|RunAs/i);
+        assert.match(script, /WaitForStatus\('Running'/);
+        assert.equal(options.timeoutMs, 20000);
+        if (response instanceof Error) throw response;
+        return response;
+      }
+    });
+    check(!(await handler(event)).success && calls === 0, 'no automatic elevation');
+    elevated = true;
+    check((await handler(event)).cancelled && calls === 0, 'cancel leaves the service alone');
+    choice = 1;
+    check(!(await handler({ ...event, senderFrame: {} })).success && calls === 0, 'reject another frame');
+    check((await handler(event)).success && calls === 1, 'confirmed start needs the verified result');
+    for (response of [{ code: 2, stdout: 'SECONDARY_LOGON_RUNNING' }, { code: 0, stdout: '' },
+      { code: 0, stdout: 'SECONDARY_LOGON_RUNNING', timedOut: true }, new Error('access denied')]) {
+      check(!(await handler(event)).success, 'an unverified start must not report success');
     }
   }
   console.log(`preflight-regression-smoke: all ${checks} checks passed`);

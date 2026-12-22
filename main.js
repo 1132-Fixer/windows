@@ -110,6 +110,7 @@ const CRITICAL_IPC = Object.freeze({
   'launch-zoom-helper': 'zoom-launch',
   'preflight': 'zoom-validate',
   'preflight-scan': 'zoom-validate',
+  'start-secondary-logon': 'service-start',
   'relaunch-elevated': 'elevated-relaunch',
   'install-update-now': 'update-install',
   'update-download': 'update-download',
@@ -119,7 +120,7 @@ const CRITICAL_IPC = Object.freeze({
   // Every handler named above is a critical operation for as long as it
   // runs (including when it throws). Wraps the allowlisted ipcMain.handle.
   const origHandle = ipcMain.handle.bind(ipcMain);
-  const mutations = new Set(['run-fix', 'create-shortcut', 'launch-zoom-helper']);
+  const mutations = new Set(['run-fix', 'create-shortcut', 'launch-zoom-helper', 'start-secondary-logon']);
   let userMutationInProgress = false;
   ipcMain.handle = (channel, listener) => origHandle(channel, CRITICAL_IPC[channel]
     ? async (event, ...args) => {
@@ -1858,8 +1859,10 @@ async function preflightCheck() {
   } else if (info.seclogon.startType === 'Disabled') {
     blockers.push({
       code: 'seclogon_disabled',
-      message: 'Secondary Logon service (seclogon) is Disabled. Start-Process -Credential cannot run. Run "sc.exe config seclogon start= demand" from an admin shell and retry.'
+      message: messages.WIZARD.LOGON_DISABLED
     });
+  } else if (info.seclogon.status === 'Stopped' && info.seclogon.startType === 'Manual') {
+    blockers.push({ code: 'seclogon_not_running', message: messages.WIZARD.LOGON_STOPPED });
   } else if (info.seclogon.status !== 'Running') {
     blockers.push({
       code: 'seclogon_not_running',
@@ -1955,14 +1958,14 @@ async function tryLogoffUser(username, toolPresence, send) {
 // generation is also not valid after recreation.
 // ============================================================
 async function readLocalAccountIdentity(username) {
-  const failed = { verified: false, exists: false, sid: '' };
+  const failed = { verified: false, exists: false, sid: '', reason: 'invalid_inventory' };
   const userLiteral = String(username || '').replace(/'/g, "''");
   const r = await runPSCapture(`
     $u = '${userLiteral}'
     $accounts = @()
     try {
-      $filter = "Name='" + $u.Replace("'", "''") + "'"
-      $accounts = @(Get-CimInstance Win32_UserAccount -Filter $filter -EA Stop |
+      $filter = "LocalAccount=TRUE AND Name='" + $u.Replace("'", "''") + "'"
+      $accounts = @(Get-CimInstance Win32_UserAccount -Filter $filter -OperationTimeoutSec 20 -EA Stop |
         ForEach-Object {
           [pscustomobject]@{
             name = [string]$_.Name
@@ -1976,24 +1979,28 @@ async function readLocalAccountIdentity(username) {
       machine = [System.Environment]::MachineName
       accounts = @($accounts)
     } | ConvertTo-Json -Compress -Depth 3
-  `, { timeoutMs: 15000 });
-  if (r.timedOut || r.code !== 0) return failed;
+  `, { timeoutMs: 40000, startMarker: true });
+  failed.elapsedMs = Number.isFinite(r.elapsedMs) ? r.elapsedMs : null;
+  failed.startMs = Number.isFinite(r.startMs) ? r.startMs : null;
+  if (r.timedOut || r.code !== 0 || r.errorCode) {
+    return { ...failed, reason: r.timedOut ? 'timeout' : 'query_failed' };
+  }
   try {
     const payload = JSON.parse((r.stdout || '').trim());
     const machine = payload && typeof payload.machine === 'string' ? payload.machine : '';
     if (!payload || typeof payload !== 'object' || !machine ||
         !Object.prototype.hasOwnProperty.call(payload, 'accounts')) return failed;
     const rawAccounts = payload.accounts;
-    const accounts = Array.isArray(rawAccounts)
-      ? rawAccounts
-      : (rawAccounts === null ? [] : [rawAccounts]);
+    if (!Array.isArray(rawAccounts)) return failed;
+    const accounts = rawAccounts;
     if (accounts.some(account => !account || typeof account !== 'object' ||
         typeof account.name !== 'string' || typeof account.domain !== 'string' ||
         typeof account.localAccount !== 'boolean' || typeof account.sid !== 'string')) return failed;
     const matches = accounts.filter(account => account.localAccount === true &&
       String(account.name || '').toLowerCase() === String(username || '').toLowerCase() &&
       String(account.domain || '').toLowerCase() === machine.toLowerCase());
-    if (matches.length > 1) return failed;
+    if (matches.length > 1) return { ...failed, reason: 'ambiguous' };
+    if (accounts.some(account => account.localAccount && !matches.includes(account))) return failed;
     if (matches.length === 0) return { verified: true, exists: false, sid: '' };
     if (!/^S-1-5-21-(?:[0-9]+-){3}[0-9]+$/i.test(matches[0].sid)) return failed;
     return { verified: true, exists: true, sid: matches[0].sid };
@@ -3517,6 +3524,20 @@ function Remove-ProfileFolder {
 // ============================================================
 // IPC: preflight (renderer can call this to display blockers)
 // ============================================================
+ipcMain.handle('start-secondary-logon', async event => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
+      event.senderFrame !== mainWindow.webContents.mainFrame || fixInProgress || !(await isElevatedSync())) {
+    return { success: false };
+  }
+  const choice = dialog.showMessageBoxSync(mainWindow, {
+    type: 'question', title: messages.WIZARD.LOGON_TITLE, message: messages.WIZARD.LOGON_QUESTION,
+    detail: messages.WIZARD.LOGON_DETAIL,
+    buttons: messages.WIZARD.LOGON_BUTTONS, defaultId: 0, cancelId: 0
+  });
+  if (choice !== 1) return { success: false, cancelled: true };
+  return require('./src/main/secondary-logon').startSecondaryLogon(runPSCapture);
+});
+
 ipcMain.handle('preflight', async () => {
   return preflightCheck();
 });
@@ -3629,7 +3650,7 @@ async function runFixFlow(event) {
   // evidence that the local helper is clear.
   const initialIdentity = await readLocalAccountIdentity(FIX_USER);
   if (!initialIdentity.verified) {
-    send(`ERROR: could not prove the local '${FIX_USER}' account identity.`, 'err');
+    send(`ERROR: could not prove the local '${FIX_USER}' account identity. Reason: ${initialIdentity.reason || 'unknown'}. PowerShell start ms: ${initialIdentity.startMs ?? 'unknown'}. Total ms: ${initialIdentity.elapsedMs ?? 'unknown'}.`, 'err');
     return { success: false, error: 'helper_sid_unresolved', warnings, steps };
   }
   const accountExisted = initialIdentity.exists;
@@ -4256,7 +4277,7 @@ async function runFixFlow(event) {
   if (!zoomSeen) {
     send(`ERROR: Zoom.exe is not running as '${FIX_USER}' after launch.`, 'err');
     send('  Likely causes: Secondary Logon disabled, password policy mismatch, or Zoom crashed on startup.', 'err');
-    send('  Try: sc.exe config seclogon start= demand && sc.exe start seclogon', 'err');
+    send('  Check Secondary Logon again. If it is disabled, ask your Windows administrator to check the service policy.', 'err');
     return { success: false, error: 'launch_failed', warnings, steps };
   }
   send(`  Confirmed: Zoom.exe is running as ${FIX_USER}.`, 'out');
@@ -5547,8 +5568,10 @@ async function buildPreflightScan() {
     } else if (sl.startType === 'Disabled') {
       cards.seclogon = {
         status: 'blocked', label: 'Secondary Logon',
-        message: 'Disabled — Windows cannot launch Zoom as user1. Run "sc.exe config seclogon start= demand" from an admin shell, then come back.'
+        message: messages.WIZARD.LOGON_DISABLED
       };
+    } else if (sl.status === 'Stopped' && sl.startType === 'Manual') {
+      cards.seclogon = { status: 'blocked', label: 'Secondary Logon', message: messages.WIZARD.LOGON_STOPPED };
     } else if (sl.status === 'MISSING') {
       cards.seclogon = {
         status: 'blocked', label: 'Secondary Logon',

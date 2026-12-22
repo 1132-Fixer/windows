@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   relaunchElevated: () => ipcRenderer.invoke('relaunch-elevated'),
   preflight: () => ipcRenderer.invoke('preflight'),
   preflightScan: () => ipcRenderer.invoke('preflight-scan'),
+  startSecondaryLogon: () => ipcRenderer.invoke('start-secondary-logon'),
   copySupportReport: (id) => ipcRenderer.invoke('copy-support-report', id),
   releaseSupportReport: (id) => ipcRenderer.invoke('release-support-report', id),
   withdrawSupportAttachment: () => ipcRenderer.invoke('withdraw-support-attachment'),

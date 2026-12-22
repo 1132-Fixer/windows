@@ -28,7 +28,7 @@ const MANAGED_CONTROLS = Object.freeze([
   // repair option
   'shortcutOpt',
   // secondary row
-  'cancelFixBtn', 'doneBtn', 'rescanBtn', 'closeBtn', 'detailsBtn', 'supportBtn', 'copyErrBtn',
+  'cancelFixBtn', 'doneBtn', 'rescanBtn', 'startLogonBtn', 'closeBtn', 'detailsBtn', 'supportBtn', 'copyErrBtn',
   // completed-repair product discovery (opens the product directory in the
   // browser; success only)
   'productsBtn',
@@ -50,7 +50,7 @@ const SCREEN_CONTROLS = Object.freeze({
   ready:      Object.freeze([...COMMON, 'fixBtn', 'shortcutOpt', 'detailsBtn']),
   // Blocked / action required: the elevation or recovery path plus a
   // re-check. Fix now is never offered here.
-  blocked:    Object.freeze([...COMMON, 'elevateBtn', 'rescanBtn', 'closeBtn', 'detailsBtn',
+  blocked:    Object.freeze([...COMMON, 'elevateBtn', 'startLogonBtn', 'rescanBtn', 'closeBtn', 'detailsBtn',
                              'zrDownloadBtn', 'zrRecheckBtn', 'zrChooseBtn', 'zrCancelBtn']),
   // Fixing / cancelling: cooperative cancel and the details disclosure.
   fixing:     Object.freeze([...COMMON, 'cancelFixBtn', 'detailsBtn']),
