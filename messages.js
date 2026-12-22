@@ -294,6 +294,15 @@ const WIZARD_GROUPS = CHECK_ORDER.reduce((groups, c) => {
 }, []);
 
 const WIZARD = {
+  LOGON_START: 'Start Secondary Logon',
+  LOGON_TITLE: 'Secondary Logon',
+  LOGON_QUESTION: 'Start Secondary Logon?',
+  LOGON_DETAIL: 'Windows needs this service to open Zoom with the helper account. This action keeps the Manual startup setting. It does not run the repair.',
+  LOGON_BUTTONS: ['Cancel', 'Start service'],
+  LOGON_FAILURE: 'Could not confirm Secondary Logon',
+  LOGON_RETRY: 'Check again. If the service stays stopped, ask your Windows administrator for help.',
+  LOGON_DISABLED: 'Secondary Logon is disabled. Ask your Windows administrator to check the service policy.',
+  LOGON_STOPPED: 'Start Secondary Logon to let Windows open Zoom with the helper account.',
   // Ready means the tool can run the repair. It is NOT a claim that Zoom
   // error 1132 is absent, that the helper account works, or that Zoom is healthy.
   LEGACY_HELPER_TITLE: 'Run Fix now once to secure the helper account',

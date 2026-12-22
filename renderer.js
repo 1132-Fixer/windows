@@ -18,6 +18,7 @@ const fixBtn          = document.getElementById('fixBtn');
 const launchBtn       = document.getElementById('launchBtn');
 const shortcutBtn     = document.getElementById('shortcutBtn');
 const rescanBtn       = document.getElementById('rescanBtn');
+const startLogonBtn   = document.getElementById('startLogonBtn');
 const closeBtn        = document.getElementById('closeBtn');
 const detailsBtn      = document.getElementById('detailsBtn');
 const supportBtn      = document.getElementById('supportBtn');
@@ -118,6 +119,7 @@ function setActions({ fix = false, fixDisabled = false, fixQuiet = false, fixLab
   document.getElementById('shortcutBtnLabel').textContent = shortcutLabel;
   document.getElementById('shortcutOpt').hidden = !shortcutOption;
   rescanBtn.hidden = !rescan;
+  startLogonBtn.hidden = true;
   if (rescan) rescanBtn.textContent = rescanLabel;
   if (closeBtn) closeBtn.hidden = !close;
   detailsBtn.hidden = !details;
@@ -653,6 +655,9 @@ async function runEnvironmentScan(opts = {}) {
       statuses: renderedStatuses,
       repairableLabels,
       blockedLabels: blockedLabels.concat(nonCardBlockers),
+      offerLogon: cards.seclogon?.status === 'blocked' &&
+        result.info?.seclogon?.status === 'Stopped' && result.info.seclogon.startType === 'Manual' &&
+        statusByKey.admin === 'ready' && !scanIssues.length,
       legacyHelperAdmin: statusByKey.helperUser === 'repairable' && reasonByKey.helperUser === 'legacy_admin',
       quiet
     });
@@ -712,7 +717,7 @@ function withDeadline(promise, ms, operation) {
 // Scan result -> wizard result pane + the one CTA that state allows.
 // Ranking mirrors the summary badge: blocked > unknown > repairable >
 // warning > ready — the pane can never look better than the badge.
-async function presentScanResult({ statuses, repairableLabels, blockedLabels, legacyHelperAdmin, quiet }) {
+async function presentScanResult({ statuses, repairableLabels, blockedLabels, legacyHelperAdmin, quiet, offerLogon }) {
   // A short beat so the finished check marks are visible before the pane
   // transitions (skipped for quiet refreshes).
   if (!quiet) await new Promise(r => setTimeout(r, 650));
@@ -727,6 +732,7 @@ async function presentScanResult({ statuses, repairableLabels, blockedLabels, le
     // The Zoom recovery card (when Zoom is the blocker) renders inside this
     // pane with its own guided actions; one clear next step, plus details.
     setActions({ rescan: true, details: true });
+    startLogonBtn.hidden = !offerLogon;
   } else {
     // A clean preflight only means the repair can be attempted. It is not
     // proof that error 1132 is absent. Always offer Fix now — never Open Zoom
@@ -1797,6 +1803,29 @@ window.addEventListener('DOMContentLoaded', async () => {
   fixBtn.addEventListener('click', onFixButtonClick);
   // Explicit manual rescan (§9) — same guarded entry point as the
   // focus-rescan; runEnvironmentScan() no-ops while a scan or fix runs.
+  startLogonBtn.textContent = WIZARD.LOGON_START;
+  startLogonBtn.addEventListener('click', async () => {
+    if (startLogonBtn.hidden || scanInProgress || isRunning) return;
+    scanInProgress = true;
+    startLogonBtn.disabled = true;
+    rescanBtn.disabled = true;
+    let result;
+    try { result = await api.startSecondaryLogon(); }
+    catch { result = null; }
+    finally {
+      startLogonBtn.disabled = false;
+      rescanBtn.disabled = false;
+      scanInProgress = false;
+    }
+    if (result?.cancelled) { startLogonBtn.focus(); return; }
+    if (!result?.success) {
+      showResultPane('warn', WIZARD.LOGON_FAILURE, WIZARD.LOGON_RETRY);
+      setActions({ rescan: true, details: true });
+      rescanBtn.focus();
+      return;
+    }
+    await runEnvironmentScan();
+  });
   rescanBtn.addEventListener('click', () => {
     if (rescanBtn.textContent === WIZARD.TRY_AGAIN) runStartupSequence();
     else runEnvironmentScan();

@@ -110,6 +110,7 @@ const CRITICAL_IPC = Object.freeze({
   'launch-zoom-helper': 'zoom-launch',
   'preflight': 'zoom-validate',
   'preflight-scan': 'zoom-validate',
+  'start-secondary-logon': 'service-start',
   'relaunch-elevated': 'elevated-relaunch',
   'install-update-now': 'update-install',
   'update-download': 'update-download',
@@ -119,7 +120,7 @@ const CRITICAL_IPC = Object.freeze({
   // Every handler named above is a critical operation for as long as it
   // runs (including when it throws). Wraps the allowlisted ipcMain.handle.
   const origHandle = ipcMain.handle.bind(ipcMain);
-  const mutations = new Set(['run-fix', 'create-shortcut', 'launch-zoom-helper']);
+  const mutations = new Set(['run-fix', 'create-shortcut', 'launch-zoom-helper', 'start-secondary-logon']);
   let userMutationInProgress = false;
   ipcMain.handle = (channel, listener) => origHandle(channel, CRITICAL_IPC[channel]
     ? async (event, ...args) => {
@@ -1858,8 +1859,10 @@ async function preflightCheck() {
   } else if (info.seclogon.startType === 'Disabled') {
     blockers.push({
       code: 'seclogon_disabled',
-      message: 'Secondary Logon service (seclogon) is Disabled. Start-Process -Credential cannot run. Run "sc.exe config seclogon start= demand" from an admin shell and retry.'
+      message: messages.WIZARD.LOGON_DISABLED
     });
+  } else if (info.seclogon.status === 'Stopped' && info.seclogon.startType === 'Manual') {
+    blockers.push({ code: 'seclogon_not_running', message: messages.WIZARD.LOGON_STOPPED });
   } else if (info.seclogon.status !== 'Running') {
     blockers.push({
       code: 'seclogon_not_running',
@@ -3517,6 +3520,20 @@ function Remove-ProfileFolder {
 // ============================================================
 // IPC: preflight (renderer can call this to display blockers)
 // ============================================================
+ipcMain.handle('start-secondary-logon', async event => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
+      event.senderFrame !== mainWindow.webContents.mainFrame || fixInProgress || !(await isElevatedSync())) {
+    return { success: false };
+  }
+  const choice = dialog.showMessageBoxSync(mainWindow, {
+    type: 'question', title: messages.WIZARD.LOGON_TITLE, message: messages.WIZARD.LOGON_QUESTION,
+    detail: messages.WIZARD.LOGON_DETAIL,
+    buttons: messages.WIZARD.LOGON_BUTTONS, defaultId: 0, cancelId: 0
+  });
+  if (choice !== 1) return { success: false, cancelled: true };
+  return require('./src/main/secondary-logon').startSecondaryLogon(runPSCapture);
+});
+
 ipcMain.handle('preflight', async () => {
   return preflightCheck();
 });
@@ -4256,7 +4273,7 @@ async function runFixFlow(event) {
   if (!zoomSeen) {
     send(`ERROR: Zoom.exe is not running as '${FIX_USER}' after launch.`, 'err');
     send('  Likely causes: Secondary Logon disabled, password policy mismatch, or Zoom crashed on startup.', 'err');
-    send('  Try: sc.exe config seclogon start= demand && sc.exe start seclogon', 'err');
+    send('  Check Secondary Logon again. If it is disabled, ask your Windows administrator to check the service policy.', 'err');
     return { success: false, error: 'launch_failed', warnings, steps };
   }
   send(`  Confirmed: Zoom.exe is running as ${FIX_USER}.`, 'out');
@@ -5547,8 +5564,10 @@ async function buildPreflightScan() {
     } else if (sl.startType === 'Disabled') {
       cards.seclogon = {
         status: 'blocked', label: 'Secondary Logon',
-        message: 'Disabled — Windows cannot launch Zoom as user1. Run "sc.exe config seclogon start= demand" from an admin shell, then come back.'
+        message: messages.WIZARD.LOGON_DISABLED
       };
+    } else if (sl.status === 'Stopped' && sl.startType === 'Manual') {
+      cards.seclogon = { status: 'blocked', label: 'Secondary Logon', message: messages.WIZARD.LOGON_STOPPED };
     } else if (sl.status === 'MISSING') {
       cards.seclogon = {
         status: 'blocked', label: 'Secondary Logon',

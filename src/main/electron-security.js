@@ -28,6 +28,7 @@ const IPC_INVOKE_CHANNELS = Object.freeze([
   'relaunch-elevated',
   'preflight',
   'preflight-scan',
+  'start-secondary-logon',
   'support-report',
   'copy-support-report',
   'release-support-report',
