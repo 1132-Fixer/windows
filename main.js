@@ -5251,6 +5251,7 @@ ipcMain.handle('get-system-info', async () => {
 });
 
 // Local feature gate only: opening the form never contacts the service.
+ipcMain.handle('feedback-receipt', (_event, type) => supportClient.feedbackReceipt(type));
 ipcMain.handle('acknowledge-feedback', (_event, type, requestId) =>
   supportClient.acknowledgeFeedback(type, requestId));
 ipcMain.handle('feedback-capabilities', () => supportClient.capabilities(config));

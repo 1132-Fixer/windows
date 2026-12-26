@@ -20,7 +20,27 @@ function record(file) {
   return { requestId, digest };
 }
 
-// Only a new form opened after Sent can retire this exact accepted operation.
+// Read only. Never create a directory, reserve an ID or recover stale state here.
+function lookup(directory, type) {
+  const held = { status: 'held' };
+  try {
+    if (!path.isAbsolute(directory) || !forms.has(type)) return held;
+    const folder = fs.lstatSync(directory, { throwIfNoEntry: false });
+    if (!folder) return { status: 'none' };
+    if (!folder.isDirectory() || folder.isSymbolicLink()) return held;
+    const base = path.join(directory, forms.get(type));
+    if (fs.lstatSync(base + '.pending', { throwIfNoEntry: false })) return held;
+    const receipt = record(base + '.accepted');
+    const retry = record(base + '.retry');
+    if (!receipt) return { status: 'none' };
+    if (retry) return held;
+    return { status: 'accepted', requestId: receipt.requestId };
+  } catch {
+    return held;
+  }
+}
+
+// Only an explicit new report can retire this exact accepted operation.
 // Use the same exclusive reservation so a late acknowledgement cannot delete a newer receipt.
 function acknowledge(directory, type, requestId) {
   if (!forms.has(type) || typeof requestId !== 'string' || !uuid.test(requestId)) return false;
@@ -91,4 +111,4 @@ function reserve(directory, type, digest) {
   };
 }
 
-module.exports = { reserve, acknowledge };
+module.exports = { reserve, acknowledge, lookup };

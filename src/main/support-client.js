@@ -198,7 +198,10 @@ function createSupportClient({ stateDirectory, transportRequest = https.request,
       return false;
     }
   }
-  return { capabilities, submitFeedback, acknowledgeFeedback };
+  function feedbackReceipt(type) {
+    return require('./support-operation').lookup(stateDirectory, type);
+  }
+  return { capabilities, submitFeedback, acknowledgeFeedback, feedbackReceipt };
 }
 
 module.exports = {

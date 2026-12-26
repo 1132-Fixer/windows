@@ -211,7 +211,7 @@ async function run() {
     const context = {
       FEEDBACK, FEEDBACK_FALLBACK: FEEDBACK.FAILED, FEEDBACK_NETWORK: FEEDBACK.NETWORK,
       FEEDBACK_TEXT_MAX_BYTES: support.TEXT_MAX_BYTES, TextEncoder, feedbackGen: 1,
-      feedbackSending: new Set(), feedbackReceipts: new Map(),
+      feedbackSending: new Set(),
       feedbackEditorLocks: new WeakMap(),
       SUBMIT_BTN_FOR_STATUS: { fbBugStatus: 'fbBugSubmit', fbRatingStatus: 'fbRatingSubmit', fbContactStatus: 'fbContactSubmit' },
       document: { getElementById: id => elements[id] },
@@ -230,20 +230,62 @@ async function run() {
     check(bridgeDiagnostics.length === 1 && bridgeDiagnostics[0] === undefined, 'a submission with no included report passes no diagnostics to the bridge');
     check(elements.fbBugText.disabled, 'submitted draft stays stable until the acknowledgement closes');
     closeTimers.shift()();
-    const receipt = context.feedbackReceipts.get('Bug Report');
-    check(receipt === calls.at(-1).body.requestId, 'automatic close retains the receipt');
-    const choiceStart = renderer.indexOf("document.querySelectorAll('.fb-choice').forEach");
-    const choiceEnd = renderer.indexOf("document.querySelectorAll('.fb-rating-btns')", choiceStart);
-    let choose;
-    context.document.querySelectorAll = () => [{ dataset: { mode: 'bug' }, addEventListener(event, fn) {
-      if (event === 'click') choose = fn;
-    } }];
-    context.showSection = () => {};
-    context.window.electronAPI.acknowledgeFeedback = async (type, id) => client.acknowledgeFeedback(type, id);
-    vm.runInContext(renderer.slice(choiceStart, choiceEnd), context);
-    choose();
-    await new Promise(resolve => setImmediate(resolve));
-    check(!context.feedbackReceipts.has('Bug Report'), 'explicit form choice retires the exact receipt');
+    const receipt = calls.at(-1).body.requestId;
+    const choiceStart = renderer.indexOf('function showFeedbackEditor(');
+    const choiceEnd = renderer.indexOf("document.querySelectorAll('.fb-choice').forEach", choiceStart);
+    let section;
+    let ackCalls = 0;
+    const api = context.window.electronAPI;
+    const editorSource = renderer.slice(choiceStart, choiceEnd);
+    Object.assign(elements, {
+      fbReceiptTitle: { focus() {} }, fbStartNew: {}, fbAttachReport: {}, fbBugBack: { focus() {} }
+    });
+    Object.assign(context, { showSection: id => { section = id; }, clearScreenshot() {}, attachGen: 0,
+      attachedReport: null, attachReportBusy: false, feedbackMode: '' });
+    api.withdrawSupportAttachment = async () => {};
+    api.feedbackReceipt = async type => client.feedbackReceipt(type);
+    api.acknowledgeFeedback = async (type, id) => {
+      ackCalls++;
+      return client.acknowledgeFeedback(type, id);
+    };
+    vm.runInContext(editorSource, context);
+    const posted = calls.length;
+    await context.enterFeedbackForm('bug');
+    check(section === 'fbReceipt' && !elements.fbStartNew.hidden && ackCalls === 0 &&
+      client.feedbackReceipt('Bug Report').requestId === receipt, 'opening a sent form preserves its exact receipt');
+    context.feedbackGen++;
+    await elements.fbStartNew.onclick();
+    check(ackCalls === 0, 'stale Start new report cannot retire a receipt');
+    await context.enterFeedbackForm('bug');
+    await elements.fbStartNew.onclick();
+    check(section === 'fbBug' && elements.fbBugText.value === '' && ackCalls === 1 &&
+      client.feedbackReceipt('Bug Report').status === 'none' && calls.length === posted,
+      'only explicit Start new report acknowledges the exact ID without sending');
+    elements.fbBugText.value = 'Draft remains here';
+    elements.fbBugSubmit.disabled = false;
+    const bridge = api.submitFeedback;
+    let deliver;
+    let signal;
+    const ready = new Promise(resolve => { signal = resolve; });
+    api.submitFeedback = async (...args) => {
+      const result = await bridge(...args);
+      signal();
+      return new Promise(resolve => { deliver = () => resolve(result); });
+    };
+    const late = context.submitFeedback('Bug Report', 'Accepted while the form closes', 'fbBugStatus');
+    await ready;
+    context.feedbackGen++;
+    elements.fbBugStatus.textContent = '';
+    deliver();
+    await late;
+    api.submitFeedback = bridge;
+    check(elements.fbBugStatus.textContent === '' && closeTimers.length === 0, 'stale success leaves the closed modal alone');
+    await context.enterFeedbackForm('bug');
+    check(section === 'fbReceipt' && !elements.fbStartNew.hidden && ackCalls === 1 &&
+      calls.length === posted + 1, 'form entry recovers stale success without a second POST');
+    await elements.fbStartNew.onclick();
+    elements.fbBugText.value = 'Draft remains here';
+    elements.fbBugSubmit.disabled = false;
     check(!elements.fbBugText.disabled, 'form editors unlock after Sent closes');
     mode = 'unavailable';
     await context.submitFeedback('Contact', 'Draft remains here', 'fbContactStatus');
@@ -292,7 +334,7 @@ async function run() {
       const formContext = {
         FEEDBACK, FEEDBACK_FALLBACK: FEEDBACK.FAILED, FEEDBACK_NETWORK: FEEDBACK.NETWORK,
         FEEDBACK_TEXT_MAX_BYTES: support.TEXT_MAX_BYTES, TextEncoder, feedbackGen: 1, feedbackMode: 'bug',
-        feedbackSending: new Set(), feedbackReceipts: new Map(), feedbackEditorLocks: new WeakMap(), ratings: { overall: 5 },
+        feedbackSending: new Set(), feedbackEditorLocks: new WeakMap(), ratings: { overall: 5 },
         SUBMIT_BTN_FOR_STATUS: { fbBugStatus: 'fbBugSubmit' },
         document: {
           getElementById: id => localElements[id],

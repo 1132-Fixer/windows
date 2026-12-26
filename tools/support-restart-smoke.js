@@ -41,6 +41,10 @@ async function child(stateDirectory, mode, variant) {
     };
     return req;
   } });
+  if (mode === 'lookup') {
+    console.log(JSON.stringify({ receipt: client.feedbackReceipt('Bug Report'), calls }));
+    return;
+  }
   if (mode === 'ack') {
     console.log(JSON.stringify({ acknowledged: client.acknowledgeFeedback('Bug Report', variant), calls }));
     return;
@@ -68,6 +72,36 @@ function run() {
     assert.deepEqual(attempt(name, 'ok', variant), { result: { success: false, error: FEEDBACK.DELIVERY_HELD }, calls: [] });
   }
   try {
+    const read = name => attempt(name, 'lookup');
+    assert.deepEqual(read('absent'), { receipt: { status: 'none' }, calls: [] });
+    assert.equal(fs.existsSync(path.join(root, 'absent')), false);
+    const sent = attempt('normal', 'ok');
+    const id = sent.result.requestId;
+    const expectedReceipt = { receipt: { status: 'accepted', requestId: id }, calls: [] };
+    assert.deepEqual(read('normal'), expectedReceipt);
+    held('normal', 'edit');
+    assert.deepEqual(read('normal'), expectedReceipt);
+    assert.deepEqual(attempt('normal', 'ack', id), { acknowledged: true, calls: [] });
+    const different = attempt('normal', 'ok', 'edit');
+    assert.equal(different.result.success, true);
+    assert.equal(different.calls.length, 1);
+    assert.notEqual(different.result.requestId, id);
+    assert.deepEqual(read('normal'), { receipt: { status: 'accepted', requestId: different.result.requestId }, calls: [] });
+    attempt('pending', 'crash');
+    const marker = path.join(root, 'pending', 'bug.pending');
+    const pending = fs.readFileSync(marker, 'utf8');
+    assert.deepEqual(read('pending'), { receipt: { status: 'held' }, calls: [] });
+    assert.equal(attempt('pending', 'ack', JSON.parse(pending).requestId).acknowledged, false);
+    assert.equal(fs.readFileSync(marker, 'utf8'), pending);
+    const invalid = path.join(root, 'normal', 'bug.accepted');
+    fs.writeFileSync(invalid, '{');
+    assert.deepEqual(read('normal'), { receipt: { status: 'held' }, calls: [] });
+    assert.equal(attempt('normal', 'ack', different.result.requestId).acknowledged, false);
+    assert.equal(fs.readFileSync(invalid, 'utf8'), '{');
+    if (process.argv[2] === '--receipt-only') {
+      console.log('receipt lookup: passed in ' + launches + ' separate client processes');
+      return;
+    }
     for (const name of ['direct', 'after-limit']) {
       const prior = name === 'after-limit' ? attempt(name, 'limit').calls[0] : null;
       attempt(name, 'accepted-crash');
@@ -136,5 +170,5 @@ function run() {
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
-if (process.argv[2] && process.argv[2] !== '--accepted-crash-only') child(...process.argv.slice(2)).catch(error => { console.error(error); process.exitCode = 1; });
+if (process.argv[2] && !['--accepted-crash-only', '--receipt-only'].includes(process.argv[2])) child(...process.argv.slice(2)).catch(error => { console.error(error); process.exitCode = 1; });
 else run();

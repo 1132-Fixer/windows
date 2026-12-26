@@ -59,6 +59,7 @@ const IPC_INVOKE_CHANNELS = Object.freeze([
   'window-minimize',
   'window-maximize',
   'quit-app',
+  'feedback-receipt',
   'acknowledge-feedback',
   'submit-feedback',
   'feedback-capabilities',
@@ -132,6 +133,7 @@ function exploreDestinationUrl(key) {
 
 const IPC_SCHEMAS = Object.freeze({
   'user-activity': { args: ['activity-kind'] },
+  'feedback-receipt': { args: ['feedback-type'] },
   'acknowledge-feedback': { args: ['feedback-type', 'feedback-request-id'] },
   'submit-feedback': { args: ['feedback-type', 'feedback-text', 'screenshot?', 'feedback-rating?', 'diagnostics?'] },
   'copy-support-report': { args: ['report-id'] },
@@ -448,7 +450,7 @@ function validateInvoke(channel, args) {
     if (!coerced.ok) return { ok: false, reason: `arg ${i}: ${coerced.reason}` };
     out.push(coerced.value);
   }
-  if (channel === 'acknowledge-feedback' && incoming.length !== schema.args.length) {
+  if ((channel === 'feedback-receipt' || channel === 'acknowledge-feedback') && incoming.length !== schema.args.length) {
     return { ok: false, reason: 'unexpected feedback receipt argument' };
   }
   if (channel === 'submit-feedback') {
