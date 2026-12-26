@@ -78,7 +78,7 @@ These checks prove the source contracts. They do not prove what stopped
 PowerShell on a reported user's PC. Preserve process status and checked paths
 in a redacted Support Report to diagnose that environment.
 
-On a disposable Windows VM, exercise both Setup and Portable builds from
+On an approved physical Windows test device, run Setup and Portable from
 folders with spaces and with a restricted or empty PATH. Confirm the tool
 check uses Windows system-folder executables and that **Fix now** reaches the
 expected repair gate. Also test missing-tool and failed-check cases without
@@ -97,7 +97,7 @@ The driver records only narrow runtime metadata, never the diagnostic report.
 CI uses `--test-copy` for non-interactive diagnostic automation. A successful
 CI execution stays useful as packaged-code evidence, but its report is explicitly
 `diagnostic` and `releaseGateEligible=false`. Native release evidence must bind
-the exact unmodified executable hash and head, UAC-enabled disposable host,
+the exact unmodified executable hash and head, isolated physical test device with UAC enabled,
 effective bundled support endpoint/revision, mandatory cases and operator
 attestation.
 
@@ -174,11 +174,14 @@ update waiting to install suspends the warning. Evidence lands in
 installing update) are reported as not-run and covered by
 `tools/inactivity-smoke.js` and `tools/packaged-update-acceptance.js`.
 
-## What needs an isolated disposable VM
+## Tests that require isolation
 
-Deleting and recreating `user1`, launching Zoom as that account, and proving
-the profile is not TEMP. **Do not** run those tests against a developer's
-real Windows profile.
+Use only approved physical Windows devices for native tests. Do not use a VM.
+Before you delete and recreate `user1`, verify the local account identity and
+confirm that its profile is unloaded. Use an authorized, disposable local
+profile on an isolated test installation with verified rollback. Never use
+an everyday profile. Launch Zoom as the test account and verify that Windows
+did not load a temporary profile. Follow the [native acceptance procedure](../releases/6.5.0-acceptance.md).
 
 ## Visual acceptance
 
@@ -194,7 +197,8 @@ errors, and exercises both repair gates with mocked adapters. It also rejects
 service restart/stop commands in the repair source. `npm test` includes it.
 
 These tests do not establish native crash causation or Windows recovery. Before
-merge or release, use a disposable Windows Home installation to verify healthy
+merge or release, use a disposable Windows 11 Home installation on an isolated
+physical device to verify healthy
 repair, unhealthy-service refusal, ordinary app launch and elevation afterward,
 and absence of new UserManager crashes. Capture the installed version/hash,
 service states and Application/System events before and after. Do not reproduce

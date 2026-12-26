@@ -38,9 +38,12 @@ Public docs live under [docs/README.md](docs/README.md).
 
 Packaged builds, package inventory, and Authenticode checks.
 
-## What needs an isolated VM
+## Physical Windows tests
 
-Deleting and recreating `user1`. Do not run that against a real everyday profile.
+Use approved physical Windows devices for native tests. Do not use a VM.
+Delete and recreate `user1` only in an authorized, isolated test installation
+with disposable local profiles and a verified way to restore the system.
+Never use an everyday profile. Follow the [native acceptance procedure](docs/releases/6.5.0-acceptance.md).
 
 ## Branch naming and commits
 
