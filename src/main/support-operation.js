@@ -32,7 +32,7 @@ function lookup(directory, type) {
     if (fs.lstatSync(base + '.pending', { throwIfNoEntry: false })) return held;
     const receipt = record(base + '.accepted');
     const retry = record(base + '.retry');
-    if (!receipt) return { status: 'none' };
+    if (!receipt) return retry ? { status: 'unsent', requestId: retry.requestId } : { status: 'none' };
     if (retry) return held;
     return { status: 'accepted', requestId: receipt.requestId };
   } catch {
@@ -40,9 +40,9 @@ function lookup(directory, type) {
   }
 }
 
-// Only an explicit new report can retire this exact accepted operation.
-// Use the same exclusive reservation so a late acknowledgement cannot delete a newer receipt.
-function acknowledge(directory, type, requestId) {
+// Compare both state and ID under the same reservation used for sending.
+// A stale cancel must never remove acceptance of a later retry with the same ID.
+function retire(directory, type, requestId, unsent) {
   if (!forms.has(type) || typeof requestId !== 'string' || !uuid.test(requestId)) return false;
   const folder = fs.lstatSync(directory);
   if (!folder.isDirectory() || folder.isSymbolicLink()) return false;
@@ -50,8 +50,10 @@ function acknowledge(directory, type, requestId) {
   const pending = base + '.pending';
   fs.closeSync(fs.openSync(pending, 'wx', 0o600));
   try {
-    if (record(base + '.accepted')?.requestId !== requestId || record(base + '.retry')) return false;
-    fs.unlinkSync(base + '.accepted');
+    const target = unsent ? '.retry' : '.accepted';
+    const conflict = unsent ? '.accepted' : '.retry';
+    if (record(base + target)?.requestId !== requestId || record(base + conflict)) return false;
+    fs.unlinkSync(base + target);
     return true;
   } finally {
     fs.unlinkSync(pending);
@@ -111,4 +113,12 @@ function reserve(directory, type, digest) {
   };
 }
 
-module.exports = { reserve, acknowledge, lookup };
+function acknowledge(directory, type, requestId) {
+  return retire(directory, type, requestId, false);
+}
+
+function cancelRetry(directory, type, requestId) {
+  return retire(directory, type, requestId, true);
+}
+
+module.exports = { reserve, acknowledge, cancelRetry, lookup };

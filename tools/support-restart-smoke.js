@@ -41,6 +41,10 @@ async function child(stateDirectory, mode, variant) {
     };
     return req;
   } });
+  if (mode === 'cancel') {
+    console.log(JSON.stringify({ cancelled: client.cancelFeedbackRetry('Bug Report', variant), calls }));
+    return;
+  }
   if (mode === 'lookup') {
     console.log(JSON.stringify({ receipt: client.feedbackReceipt('Bug Report'), calls }));
     return;
@@ -73,6 +77,39 @@ function run() {
   }
   try {
     const read = name => attempt(name, 'lookup');
+    const cancel = (name, id, expected) => {
+      assert.deepEqual(attempt(name, 'cancel', id), { cancelled: expected, calls: [] });
+    };
+    const limited = attempt('discard', 'limit');
+    const retryId = limited.calls[0];
+    const unsent = { receipt: { status: 'unsent', requestId: retryId }, calls: [] };
+    assert.equal(limited.result.error, FEEDBACK.RATE_LIMITED);
+    assert.deepEqual(read('discard'), unsent);
+    cancel('discard', require('node:crypto').randomUUID(), false);
+    assert.equal(attempt('discard', 'ack', retryId).acknowledged, false);
+    assert.deepEqual(read('discard'), unsent);
+    cancel('discard', retryId, true);
+    assert.deepEqual(read('discard'), { receipt: { status: 'none' }, calls: [] });
+    const newer = attempt('discard', 'limit', 'edit');
+    assert.equal(newer.calls.length, 1);
+    assert.notEqual(newer.calls[0], retryId);
+    cancel('discard', retryId, false);
+    const success = attempt('discard', 'ok', 'edit');
+    assert.deepEqual(success.calls, newer.calls);
+    cancel('discard', newer.calls[0], false);
+    assert.deepEqual(read('discard'), { receipt: { status: 'accepted', requestId: newer.calls[0] }, calls: [] });
+    const interruptedId = attempt('interrupted', 'limit').calls[0];
+    attempt('interrupted', 'crash');
+    cancel('interrupted', interruptedId, false);
+    assert.deepEqual(read('interrupted'), { receipt: { status: 'held' }, calls: [] });
+    held('interrupted', 'edit');
+    const unknownId = attempt('unknown', 'ambiguous').calls[0];
+    cancel('unknown', unknownId, false);
+    held('unknown');
+    if (process.argv[2] === '--cancel-retry-only') {
+      console.log('cancel retry: passed in ' + launches + ' separate client processes');
+      return;
+    }
     assert.deepEqual(read('absent'), { receipt: { status: 'none' }, calls: [] });
     assert.equal(fs.existsSync(path.join(root, 'absent')), false);
     const sent = attempt('normal', 'ok');
@@ -170,5 +207,5 @@ function run() {
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
-if (process.argv[2] && !['--accepted-crash-only', '--receipt-only'].includes(process.argv[2])) child(...process.argv.slice(2)).catch(error => { console.error(error); process.exitCode = 1; });
+if (process.argv[2] && !['--accepted-crash-only', '--receipt-only', '--cancel-retry-only'].includes(process.argv[2])) child(...process.argv.slice(2)).catch(error => { console.error(error); process.exitCode = 1; });
 else run();

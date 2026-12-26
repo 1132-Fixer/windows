@@ -74,8 +74,10 @@ console.log('electron-security-smoke: IPC allowlist rejects');
     check(!es.validateInvoke('feedback-receipt', args).ok, 'lookup refuses unknown forms and extra arguments');
   }
   const receiptId = require('node:crypto').randomUUID();
+  check(es.validateInvoke('cancel-feedback-retry', ['Contact', receiptId]).ok, 'retry cancellation requires form and ID');
   check(es.validateInvoke('acknowledge-feedback', ['Contact', receiptId]).ok, 'receipt allows exact form and UUID');
   for (const args of [['Contact'], ['Contact', 'bad'], ['Other', receiptId], ['Contact', receiptId, 'extra']]) {
+    check(!es.validateInvoke('cancel-feedback-retry', args).ok, 'retry cancellation refuses malformed arguments');
     check(!es.validateInvoke('acknowledge-feedback', args).ok, 'receipt rejects missing, invalid or extra arguments');
   }
   const badShot = es.validateInvoke('submit-feedback', ['Bug Report', 'camera is black', { bytes: [1, 2, 3], mediaType: 'application/x-msdownload' }]);

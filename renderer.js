@@ -2574,6 +2574,9 @@ async function enterFeedbackForm(mode) {
   feedbackMode = mode;
   const title = document.getElementById('fbReceiptTitle');
   const start = document.getElementById('fbStartNew');
+  const keep = document.getElementById('fbKeepRetry');
+  keep.hidden = true;
+  keep.onclick = null;
   start.hidden = true;
   start.onclick = null;
   let receipt;
@@ -2581,19 +2584,38 @@ async function enterFeedbackForm(mode) {
   if (gen !== feedbackGen) return;
   if (receipt?.status === 'none') return showFeedbackEditor(mode);
   const accepted = receipt?.status === 'accepted' && !!receipt.requestId;
-  title.textContent = accepted ? 'Your previous report was sent.' : 'Delivery is unconfirmed. Check with support before sending again.';
+  const unsent = receipt?.status === 'unsent' && !!receipt.requestId;
+  if (unsent) {
+    title.textContent = 'The service was busy. Your report was not sent. Retry the same report later or discard it to start a new one.';
+    keep.hidden = false;
+    keep.disabled = false;
+    keep.onclick = () => {
+      if (gen !== feedbackGen || keep.disabled) return;
+      start.onclick = null;
+      showFeedbackEditor(mode);
+    };
+  } else {
+    title.textContent = accepted ? 'Your previous report was sent.' : 'Delivery is unconfirmed. Check with support before sending again.';
+  }
   showSection('fbReceipt');
   title.focus();
-  if (!accepted) return;
+  if (!accepted && !unsent) return;
+  start.textContent = unsent ? 'Discard and start new' : 'Start new report';
   start.hidden = false;
   start.disabled = false;
   start.onclick = async () => {
     if (gen !== feedbackGen || start.disabled) return;
     start.disabled = true;
     let ok = false;
-    try { ok = await window.electronAPI.acknowledgeFeedback(type, receipt.requestId); } catch { /* Keep the receipt. */ }
+    keep.disabled = true;
+    try {
+      ok = unsent
+        ? await window.electronAPI.cancelFeedbackRetry(type, receipt.requestId)
+        : await window.electronAPI.acknowledgeFeedback(type, receipt.requestId);
+    } catch { /* Keep the receipt. */ }
     if (gen !== feedbackGen) return;
     if (ok !== true) {
+      keep.hidden = true;
       title.textContent = 'Could not start a new report. Go back and try again.';
       start.hidden = true;
       title.focus();

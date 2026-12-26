@@ -198,10 +198,17 @@ function createSupportClient({ stateDirectory, transportRequest = https.request,
       return false;
     }
   }
+  function cancelFeedbackRetry(type, requestId) {
+    try {
+      return require('./support-operation').cancelRetry(stateDirectory, type, requestId);
+    } catch {
+      return false;
+    }
+  }
   function feedbackReceipt(type) {
     return require('./support-operation').lookup(stateDirectory, type);
   }
-  return { capabilities, submitFeedback, acknowledgeFeedback, feedbackReceipt };
+  return { capabilities, submitFeedback, acknowledgeFeedback, cancelFeedbackRetry, feedbackReceipt };
 }
 
 module.exports = {

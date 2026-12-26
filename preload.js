@@ -104,6 +104,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   maximizeWindow: () => ipcRenderer.invoke('window-maximize'),
   quitApp: () => ipcRenderer.invoke('quit-app'),
   submitFeedback: (type, text, screenshot, rating, diagnostics) => ipcRenderer.invoke('submit-feedback', type, text, screenshot, rating, diagnostics),
+  cancelFeedbackRetry: (type, requestId) => ipcRenderer.invoke('cancel-feedback-retry', type, requestId),
   feedbackReceipt: type => ipcRenderer.invoke('feedback-receipt', type),
   acknowledgeFeedback: (type, requestId) => ipcRenderer.invoke('acknowledge-feedback', type, requestId),
   feedbackCapabilities: () => ipcRenderer.invoke('feedback-capabilities'),

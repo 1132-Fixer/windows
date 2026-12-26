@@ -238,7 +238,7 @@ async function run() {
     const api = context.window.electronAPI;
     const editorSource = renderer.slice(choiceStart, choiceEnd);
     Object.assign(elements, {
-      fbReceiptTitle: { focus() {} }, fbStartNew: {}, fbAttachReport: {}, fbBugBack: { focus() {} }
+      fbReceiptTitle: { focus() {} }, fbStartNew: {}, fbKeepRetry: {}, fbAttachReport: {}, fbBugBack: { focus() {} }
     });
     Object.assign(context, { showSection: id => { section = id; }, clearScreenshot() {}, attachGen: 0,
       attachedReport: null, attachReportBusy: false, feedbackMode: '' });
@@ -249,7 +249,7 @@ async function run() {
       return client.acknowledgeFeedback(type, id);
     };
     vm.runInContext(editorSource, context);
-    const posted = calls.length;
+    const posted = calls.length; // Opening either receipt state must never submit.
     await context.enterFeedbackForm('bug');
     check(section === 'fbReceipt' && !elements.fbStartNew.hidden && ackCalls === 0 &&
       client.feedbackReceipt('Bug Report').requestId === receipt, 'opening a sent form preserves its exact receipt');
@@ -287,6 +287,22 @@ async function run() {
     elements.fbBugText.value = 'Draft remains here';
     elements.fbBugSubmit.disabled = false;
     check(!elements.fbBugText.disabled, 'form editors unlock after Sent closes');
+    mode = 'limited';
+    const refused = await submit({ type: 'Bug Report', text: elements.fbBugText.value });
+    const beforeCancel = calls.length;
+    check(refused.error === FEEDBACK.RATE_LIMITED, 'relay explicitly refused admission');
+    api.cancelFeedbackRetry = async (type, id) => client.cancelFeedbackRetry(type, id);
+    await context.enterFeedbackForm('bug');
+    check(!elements.fbKeepRetry.hidden && elements.fbStartNew.textContent === 'Discard and start new',
+      'confirmed refusal offers distinct keep and discard actions');
+    elements.fbKeepRetry.onclick();
+    check(section === 'fbBug' && elements.fbBugText.value === 'Draft remains here' &&
+      client.feedbackReceipt('Bug Report').status === 'unsent', 'return preserves draft and retry identity');
+    await context.enterFeedbackForm('bug');
+    await elements.fbStartNew.onclick();
+    check(section === 'fbBug' && !elements.fbBugText.value && calls.length === beforeCancel &&
+      client.feedbackReceipt('Bug Report').status === 'none', 'explicit discard resets only the unsent operation without POST');
+    elements.fbBugText.value = 'Draft remains here';
     mode = 'unavailable';
     await context.submitFeedback('Contact', 'Draft remains here', 'fbContactStatus');
     check(elements.fbContactStatus.className === 'fb-status err' && elements.fbContactSubmit.disabled === false && elements.fbBugText.value === 'Draft remains here', 'failed acknowledgement preserves draft and explicit retry');

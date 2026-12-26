@@ -570,6 +570,7 @@
       line-height: 1.6;
     }
     .fb-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: var(--s-4); }
+    #fbReceipt .fb-actions { flex-wrap: wrap; }
     .fb-btn {
       min-height: 44px; /* STYLEGUIDE minimum target size */
       padding: 10px 22px;
@@ -1966,6 +1967,7 @@
         <button type="button" class="fb-btn-back" id="fbReceiptBack">Back</button>
         <div class="fb-title" id="fbReceiptTitle" tabindex="-1" role="status"></div>
         <div class="fb-actions">
+          <button type="button" class="fb-btn fb-btn-cancel" id="fbKeepRetry" hidden>Return to form</button>
           <button type="button" class="fb-btn fb-btn-submit" id="fbStartNew" hidden>Start new report</button>
         </div>
       </div>
