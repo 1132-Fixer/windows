@@ -104,6 +104,10 @@ async function run() {
     req.on('end', () => {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       calls.push({ method: req.method, path: req.url, headers: req.headers, body });
+      if (mode === 'limited') {
+        res.writeHead(429);
+        return res.end(JSON.stringify({ success: false, error: { code: 'rate_limited' } }));
+      }
       if (mode === 'drop') return req.socket.destroy();
       if (mode === 'timeout') return;
       if (mode === 'oversized') { res.writeHead(201); return res.end('x'.repeat(20000)); }
@@ -119,7 +123,10 @@ async function run() {
     assert.equal(url.protocol, 'https:');
     return http.request({ ...options, hostname: '127.0.0.1', port: address.port, path: url.pathname }, callback);
   };
-  const client = support.createSupportClient({ transportRequest, timeoutMs: 100 });
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'fixer-ops-'));
+  const fresh = () => support.createSupportClient({ transportRequest, timeoutMs: 100,
+    stateDirectory: fs.mkdtempSync(path.join(state, 'profile-')) });
+  let client = fresh();
   const submit = (opts = {}) => client.submitFeedback({ config, type: 'Contact', text: 'Please help with this repair.', version: '6.4.1', ...opts });
 
   try {
@@ -158,25 +165,25 @@ async function run() {
     check(calls.length === countBeforeInvalid, 'invalid content sends no request');
 
     for (const responseMode of ['wrong-id', 'malformed', 'unavailable', 'oversized', 'drop', 'timeout']) {
+      client = fresh();
       mode = responseMode;
       const count = calls.length;
       const result = await submit({ text: `Failure case ${responseMode}` });
       check(!result.success && result.error && !result.error.includes('secret server diagnostic'), `${responseMode} never claims Sent or exposes server text`);
       check(calls.length === count + 1, `${responseMode} has no automatic retry`);
     }
-    mode = 'unavailable';
-    await submit({ text: 'Same report after an ambiguous request.' });
+    client = fresh();
+    mode = 'limited';
+    await submit({ text: 'Same report after a rate limit.' });
     const failedId = calls.at(-1).body.requestId;
+    const beforeEdit = calls.length;
+    const edited = await submit({ text: 'Changed content' });
+    check(edited.error === FEEDBACK.DELIVERY_HELD && calls.length === beforeEdit, 'conflicting identity blocks a new submission');
     mode = 'ok';
-    await submit({ text: 'Same report after an ambiguous request.' });
-    check(calls.at(-1).body.requestId === failedId, 'explicit unchanged retry reuses temporary request ID');
-    await submit({ text: 'Same report after an ambiguous request.' });
-    check(calls.at(-1).body.requestId !== failedId, 'successful submission clears temporary retry ID');
-    mode = 'unavailable';
-    await submit({ text: 'Before edit' });
-    const beforeEdit = calls.at(-1).body.requestId;
-    await submit({ text: 'After edit' });
-    check(calls.at(-1).body.requestId !== beforeEdit, 'edited content starts a new submission');
+    check((await submit({ text: 'Same report after a rate limit.' })).success &&
+      calls.at(-1).body.requestId === failedId, 'explicit retry retains the rate-limited request ID');
+    await submit({ text: 'Same report after a rate limit.' });
+    check(calls.at(-1).body.requestId !== failedId, 'confirmed acceptance clears the retry record');
     mode = 'timeout';
     const pending = submit({ text: 'In-flight report' });
     const duplicate = await submit({ text: 'In-flight report' });
@@ -185,6 +192,7 @@ async function run() {
 
     console.log('support-submission-smoke: renderer acknowledgement and draft preservation');
     const renderer = fs.readFileSync(path.join(root, 'renderer.js'), 'utf8');
+    client = fresh();
     const fnStart = renderer.indexOf('async function submitFeedback(');
     const fnEnd = renderer.indexOf('// ============================================================\n// Support Report modal', fnStart);
     const elements = Object.fromEntries(['fbBugStatus', 'fbRatingStatus', 'fbContactStatus', 'fbBugSubmit', 'fbRatingSubmit', 'fbContactSubmit', 'fbBugText', 'fbContactText'].map(id => [id, { disabled: false, textContent: '', className: '', value: 'Draft remains here' }]));
@@ -223,6 +231,7 @@ async function run() {
     await context.submitFeedback('Contact', 'é'.repeat(60 * 1024), 'fbContactStatus');
     check(calls.length === beforeOversize && elements.fbContactStatus.textContent === FEEDBACK.TEXT_TOO_LARGE, 'renderer rejects oversize text visibly without truncation');
     mode = 'timeout';
+    client = fresh();
     const olderForm = context.submitFeedback('Contact', 'Older pending draft', 'fbContactStatus');
     context.feedbackGen = 2;
     elements.fbContactText.value = 'New draft after reopening the feedback dialog. Please keep this text.';
@@ -341,6 +350,7 @@ async function run() {
     check(!renderer.includes('4,000-character limit') && !renderer.includes('RATING_DATA:'), 'legacy truncation and hidden rating metadata are removed');
     check(FEEDBACK.SENT === 'Sent' && /ratings\.overall === 0/.test(renderer), 'rating requires the explicit Overall choice');
   } finally {
+    fs.rmSync(state, { recursive: true, force: true });
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
   }

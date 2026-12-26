@@ -17,7 +17,9 @@ electronSecurity.installIpcAllowlist(ipcMain);
 const elevation = require('./src/main/elevation');
 const elevCtl = elevation.createElevationController();
 const config = require('./src/main/config');
-const supportClient = require('./src/main/support-client');
+const supportClient = require('./src/main/support-client').createSupportClient({
+  stateDirectory: path.join(app.getPath('userData'), 'support-operations'),
+});
 const zoomDetect = require('./zoom-detect');
 const messages = require('./messages');
 const helperCred = require('./helper-credential');

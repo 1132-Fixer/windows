@@ -474,6 +474,7 @@ const FEEDBACK = Object.freeze({
   FAILED: 'Could not confirm the request. Your draft is kept. You can try again.',
   NETWORK: 'Could not confirm the request. Check your connection. Your draft is kept.',
   TIMEOUT: 'The request timed out. Your draft is kept. You can try again.',
+  DELIVERY_HELD: 'Delivery is unconfirmed. Your draft is kept. Contact support before sending again.',
   RATE_LIMITED: 'Too many requests. Your draft is kept. Try again later.',
   UNAVAILABLE: 'Support is unavailable right now. Your draft is kept. Try again later.',
   REJECTED: 'Check your message and try again. Your draft is kept.',

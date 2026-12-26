@@ -2,8 +2,7 @@
  * Anonymous, user-triggered support submission adapter.
  *
  * The public desktop app knows only a public HTTPS endpoint. Each Submit
- * performs one bounded POST. Temporary request IDs let an explicit retry of
- * unchanged content reuse the same key; no identity or report is persisted.
+ * makes at most one POST. Only a request ID and digest are saved locally.
  */
 'use strict';
 
@@ -61,14 +60,6 @@ function imageType(bytes) {
   return null;
 }
 
-function messageFor(status) {
-  if (status === 429) return FEEDBACK.RATE_LIMITED;
-  if (status === 413) return FEEDBACK.TOO_LARGE;
-  if (status === 400) return FEEDBACK.REJECTED;
-  if (status === 503 || status === 502) return FEEDBACK.UNAVAILABLE;
-  return FEEDBACK.FAILED;
-}
-
 /** A single exchange with absolute deadline and a bounded response body. */
 function request(url, body, requestId, transportRequest, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -123,9 +114,7 @@ function request(url, body, requestId, transportRequest, timeoutMs) {
   });
 }
 
-function createSupportClient({ transportRequest = https.request, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
-  // At most one unfinished request ID per form type. No text or images stored.
-  const attempts = new Map();
+function createSupportClient({ stateDirectory, transportRequest = https.request, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
   const activeTypes = new Set();
   const deadline = Math.min(REQUEST_TIMEOUT_MS, Math.max(1, timeoutMs));
 
@@ -172,21 +161,30 @@ function createSupportClient({ transportRequest = https.request, timeoutMs = REQ
     if (!contract.validate(payload).valid) return { success: false, error: FEEDBACK.REJECTED };
     if (activeTypes.has(type)) return { success: false, error: FEEDBACK.BUSY };
     const fingerprint = crypto.createHash('sha256').update(url.href).update(JSON.stringify(payload)).digest('hex');
-    const previous = attempts.get(type);
-    const requestId = previous && previous.fingerprint === fingerprint ? previous.requestId : crypto.randomUUID();
-    attempts.set(type, { fingerprint, requestId });
+    let operation;
+    try {
+      operation = require('./support-operation').reserve(stateDirectory, type, fingerprint);
+    } catch {
+      return { success: false, error: FEEDBACK.DELIVERY_HELD };
+    }
+    const { requestId } = operation;
     activeTypes.add(type);
     try {
       const body = Buffer.from(JSON.stringify({ requestId, ...payload }));
       const result = await request(url, body, requestId, transportRequest, deadline);
       if (result.status === 201 && result.json && result.json.success === true && result.json.requestId === requestId) {
-        attempts.delete(type);
+        operation.accepted();
         return { success: true };
       }
-      return { success: false, error: messageFor(result.status) };
-    } catch (err) {
-      return { success: false, error: err.message === 'timeout' ? FEEDBACK.TIMEOUT :
-        err.message === 'invalid-response' ? FEEDBACK.FAILED : FEEDBACK.NETWORK };
+      // Only the relay's explicit pre-admission limit proves no delivery.
+      if (result.status === 429 && result.json?.success === false &&
+          result.json.error?.code === 'rate_limited') {
+        operation.refusedBeforeDelivery();
+        return { success: false, error: FEEDBACK.RATE_LIMITED };
+      }
+      return { success: false, error: FEEDBACK.DELIVERY_HELD };
+    } catch {
+      return { success: false, error: FEEDBACK.DELIVERY_HELD };
     } finally {
       activeTypes.delete(type);
     }
@@ -196,7 +194,7 @@ function createSupportClient({ transportRequest = https.request, timeoutMs = REQ
 }
 
 module.exports = {
-  ...createSupportClient(),
+  capabilities,
   createSupportClient,
   endpointUrl,
   supportConfigRevision,

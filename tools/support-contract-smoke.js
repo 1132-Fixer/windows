@@ -18,6 +18,7 @@ const root = path.resolve(__dirname, '..');
 const dir = path.join(root, 'src', 'main', 'support-contract');
 const config = { FEEDBACK_PROXY_URL: 'https://support.example.test/' };
 const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.alloc(16)]);
+const stateDirectory = fs.mkdtempSync(path.join(require('os').tmpdir(), 'fixer-contract-'));
 let checks = 0;
 function check(condition, name) {
   assert.ok(condition, name);
@@ -50,7 +51,7 @@ function recordingClient(sent) {
     };
     return req;
   };
-  return support.createSupportClient({ transportRequest });
+  return support.createSupportClient({ transportRequest, stateDirectory });
 }
 
 async function run() {
@@ -131,7 +132,7 @@ async function run() {
   console.log(`\nsupport-contract-smoke: ${checks} checks passed`);
 }
 
-run().catch((error) => {
+run().finally(() => fs.rmSync(stateDirectory, { recursive: true, force: true })).catch((error) => {
   console.error('\nsupport-contract-smoke FAILED:', error && error.message);
   process.exit(1);
 });
