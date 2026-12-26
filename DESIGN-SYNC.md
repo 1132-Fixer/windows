@@ -113,11 +113,34 @@ Rate Your Experience requires the existing Overall score from 1 to 5. That
 selected score is the numeric rating sent with the survey. No average of other
 answers replaces the user's Overall choice.
 
-Submission has one bounded HTTP exchange. Show **Sending…** during that
-exchange and **Sent** only after a valid acknowledgement. Keep the draft on
-failure. Do not show delivery, case, inbox or follow-up status. Do not retry
-automatically. An explicit retry of unchanged content keeps the same temporary
-request ID. That ID remains in memory only and is not an install identity.
+Each Submit action makes at most one HTTP request. Show **Sending…** during
+the exchange. Show **Sent** only for a matching acknowledgement or its saved
+receipt. Never retry automatically. On failure, keep the open draft in memory.
+
+Before sending, the main process saves a random request ID and a SHA-256
+digest of the endpoint and payload in the local user data folder under
+`support-operations`. The file name identifies the form and its state.
+The request ID identifies one submission. It does not identify the installation.
+The record never contains the message, screenshot, rating, diagnostics or
+attachment contents. It cannot restore a draft after restart.
+
+Opening a form reads local status only. The renderer receives the status
+and, when available, the request ID. It receives no digest.
+
+- **Pending or unknown.** Block another send. Keep incomplete, conflicting
+  or damaged records for reconciliation. Navigation cannot clear them.
+- **Unsent.** Only an explicit rate limit refusal before delivery permits
+  retry. **Return to form** keeps the draft. An unchanged retry uses the
+  same ID. **Discard and start new** cancels only that unsent request.
+- **Accepted.** Keep the receipt across restarts. A matching submission
+  returns the saved success without a new request. **Start new report**
+  retires only the matching accepted receipt.
+
+After either explicit retirement succeeds, clear that form's old text,
+rating and attachments, including consent to share diagnostics. Do this
+even if the user selected Back. Leave the current screen and other drafts
+unchanged. Wait for retirement before reopening the same form. A failed
+retirement keeps the draft and blocks the reset.
 
 Screenshot attachment is available when a valid public endpoint is configured.
 The capability check is local and sends no startup or dialog-opening network

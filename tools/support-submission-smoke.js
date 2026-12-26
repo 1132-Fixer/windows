@@ -238,17 +238,27 @@ async function run() {
     const api = context.window.electronAPI;
     const editorSource = renderer.slice(choiceStart, choiceEnd);
     Object.assign(elements, {
-      fbReceiptTitle: { focus() {} }, fbStartNew: {}, fbKeepRetry: {}, fbAttachReport: {}, fbBugBack: { focus() {} }
+      fbReceiptTitle: { focus() {} }, fbStartNew: {}, fbKeepRetry: {}, fbReceiptBack: {},
+      fbAttachReport: {}, fbBugBack: { focus() {} }, fbContactBack: { focus() {} },
+      fbShotPreview: {}, fbShotRow: {}, fbShotInput: { value: 'draft.png' }
     });
     Object.assign(context, { showSection: id => { section = id; }, clearScreenshot() {}, attachGen: 0,
       attachedReport: null, attachReportBusy: false, feedbackMode: '' });
-    api.withdrawSupportAttachment = async () => {};
+    let withdrawals = 0;
+    api.withdrawSupportAttachment = async () => { withdrawals++; };
     api.feedbackReceipt = async type => client.feedbackReceipt(type);
     api.acknowledgeFeedback = async (type, id) => {
       ackCalls++;
       return client.acknowledgeFeedback(type, id);
     };
-    vm.runInContext(editorSource, context);
+    Object.assign(context, { shotReadGen: 0, shotReadBusy: false, shotStatus() {},
+      bugScreenshot: { bytes: [1] }, bugScreenshotUrl: 'blob:old',
+      URL: { revokeObjectURL(url) { assert.equal(url, 'blob:old'); } },
+      attachedReport: 'private diagnostics', feedbackMode: 'bug' });
+    const back = renderer.slice(renderer.indexOf('function returnToFeedbackChooser('), renderer.indexOf('function openFeedback('));
+    const clearShot = renderer.slice(renderer.indexOf('function clearScreenshot('),
+      renderer.indexOf('async function refreshScreenshotCapability('));
+    vm.runInContext([editorSource, back, clearShot].join('\n'), context);
     const posted = calls.length; // Opening either receipt state must never submit.
     await context.enterFeedbackForm('bug');
     check(section === 'fbReceipt' && !elements.fbStartNew.hidden && ackCalls === 0 &&
@@ -257,10 +267,34 @@ async function run() {
     await elements.fbStartNew.onclick();
     check(ackCalls === 0, 'stale Start new report cannot retire a receipt');
     await context.enterFeedbackForm('bug');
-    await elements.fbStartNew.onclick();
-    check(section === 'fbBug' && elements.fbBugText.value === '' && ackCalls === 1 &&
+    check(elements.fbReceiptBack.textContent === FEEDBACK.RECEIPT_BACK &&
+      elements.fbStartNew.textContent === FEEDBACK.RECEIPT_NEW &&
+      elements.fbReceiptTitle.textContent === FEEDBACK.RECEIPT_SENT, 'receipt copy comes from the catalogue');
+    const acknowledge = api.acknowledgeFeedback;
+    let finishRetirement;
+    api.acknowledgeFeedback = (type, id) => new Promise(resolve => {
+      finishRetirement = () => resolve(acknowledge(type, id));
+    });
+    const retiring = elements.fbStartNew.onclick();
+    context.returnToFeedbackChooser();
+    elements.fbContactText.value = 'Other draft';
+    await context.enterFeedbackForm('contact');
+    check(section === 'fbContact' && !!context.attachedReport && !!context.bugScreenshot,
+      'Back leaves other forms usable and preserves data until confirmation');
+    finishRetirement();
+    await retiring;
+    api.acknowledgeFeedback = acknowledge;
+    check(section === 'fbContact' && elements.fbContactText.value === 'Other draft' &&
+      elements.fbBugText.value === '' && ackCalls === 1 && withdrawals === 1 &&
+      context.attachedReport === null && context.bugScreenshot === null &&
+      context.bugScreenshotUrl === null && elements.fbShotInput.value === '' &&
       client.feedbackReceipt('Bug Report').status === 'none' && calls.length === posted,
-      'only explicit Start new report acknowledges the exact ID without sending');
+      'late acknowledgement retires only the old Bug draft, screenshot and diagnostics');
+    context.returnToFeedbackChooser();
+    await context.enterFeedbackForm('bug');
+    check(section === 'fbBug' && elements.fbBugText.value === '' && elements.fbBugSubmit.disabled &&
+      context.attachedReport === null && context.bugScreenshot === null && calls.length === posted,
+      'Bug re-entry cannot revive an accepted draft or submit again');
     elements.fbBugText.value = 'Draft remains here';
     elements.fbBugSubmit.disabled = false;
     const bridge = api.submitFeedback;
@@ -299,7 +333,19 @@ async function run() {
     check(section === 'fbBug' && elements.fbBugText.value === 'Draft remains here' &&
       client.feedbackReceipt('Bug Report').status === 'unsent', 'return preserves draft and retry identity');
     await context.enterFeedbackForm('bug');
-    await elements.fbStartNew.onclick();
+    const cancel = api.cancelFeedbackRetry;
+    let finishCancel;
+    api.cancelFeedbackRetry = (type, id) => new Promise(resolve => {
+      finishCancel = () => resolve(cancel(type, id));
+    });
+    const cancelling = elements.fbStartNew.onclick();
+    context.returnToFeedbackChooser();
+    const reopening = context.enterFeedbackForm('bug');
+    await new Promise(resolve => setImmediate(resolve));
+    check(section === 'fbChoose' && elements.fbBugText.value === 'Draft remains here',
+      'same form waits for the outstanding retirement before reading local status');
+    finishCancel();
+    await Promise.all([cancelling, reopening]);
     check(section === 'fbBug' && !elements.fbBugText.value && calls.length === beforeCancel &&
       client.feedbackReceipt('Bug Report').status === 'none', 'explicit discard resets only the unsent operation without POST');
     elements.fbBugText.value = 'Draft remains here';
