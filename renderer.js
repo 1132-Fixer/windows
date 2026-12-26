@@ -2531,40 +2531,54 @@ exploreOverlay.addEventListener('keydown', (e) => {
 ['fbBugBack', 'fbRatingBack', 'fbContactBack', 'fbReceiptBack'].forEach(id => {
   document.getElementById(id).addEventListener('click', returnToFeedbackChooser);
 });
-function showFeedbackEditor(mode, fresh = false) {
-  const section = { bug: 'fbBug', rating: 'fbRating', contact: 'fbContact' }[mode];
-  const editor = document.getElementById(section + 'Text');
-  if (fresh) {
-    editor.value = '';
-    const status = document.getElementById(section + 'Status');
-    status.textContent = '';
-    status.className = 'fb-status';
-    document.getElementById(section + 'Submit').disabled = true;
-    if (mode === 'bug') {
-      attachGen++;
-      attachedReport = null;
-      attachReportBusy = false;
-      window.electronAPI.withdrawSupportAttachment().catch(() => {});
-      const attach = document.getElementById('fbAttachReport');
-      attach.disabled = false;
-      attach.textContent = FEEDBACK.REPORT_INCLUDE;
-      clearScreenshot();
-    } else if (mode === 'rating') {
-      Object.keys(ratings).forEach(key => { ratings[key] = 0; });
-      document.querySelectorAll('.fb-rating-btns').forEach(group => {
-        group.querySelectorAll('.fb-rating-btn').forEach((btn, index) => {
-          btn.classList.remove('selected');
-          btn.setAttribute('aria-checked', 'false');
-          btn.tabIndex = index === 0 ? 0 : -1;
-        });
-      });
-    }
-  }
+function showFeedbackEditor(mode) {
+  const section = feedbackSections[mode];
   showSection(section);
   if (mode === 'rating' && ratings.overall === 0) {
     document.getElementById('fbRatingStatus').textContent = FEEDBACK.RATING_REQUIRED;
   }
   document.getElementById(section + 'Back').focus();
+}
+
+const feedbackSections = { bug: 'fbBug', rating: 'fbRating', contact: 'fbContact' };
+const feedbackRetirements = new Map();
+
+function clearRetiredDraft(mode) {
+  const section = feedbackSections[mode];
+  const editor = document.getElementById(section + 'Text');
+  editor.value = '';
+  const status = document.getElementById(section + 'Status');
+  status.textContent = '';
+  status.className = 'fb-status';
+  document.getElementById(section + 'Submit').disabled = true;
+  if (mode === 'bug') {
+    attachGen++;
+    attachedReport = null;
+    attachReportBusy = false;
+    window.electronAPI.withdrawSupportAttachment().catch(() => {});
+    const attach = document.getElementById('fbAttachReport');
+    attach.disabled = false;
+    attach.textContent = FEEDBACK.REPORT_INCLUDE;
+    clearScreenshot();
+  } else if (mode === 'rating') {
+    Object.keys(ratings).forEach(key => { ratings[key] = 0; });
+    document.querySelectorAll('.fb-rating-btns').forEach(group => {
+      group.querySelectorAll('.fb-rating-btn').forEach((btn, index) => {
+        btn.classList.remove('selected');
+        btn.setAttribute('aria-checked', 'false');
+        btn.tabIndex = index === 0 ? 0 : -1;
+      });
+    });
+  }
+}
+
+// A confirmed retirement belongs to the draft, even after Back or Cancel.
+async function retireFeedbackDraft(mode, type, receipt) {
+  const ok = receipt.status === 'unsent'
+    ? await window.electronAPI.cancelFeedbackRetry(type, receipt.requestId)
+    : await window.electronAPI.acknowledgeFeedback(type, receipt.requestId);
+  if (ok === true) clearRetiredDraft(mode);
+  return ok === true;
 }
 
 async function enterFeedbackForm(mode) {
@@ -2575,10 +2589,17 @@ async function enterFeedbackForm(mode) {
   const title = document.getElementById('fbReceiptTitle');
   const start = document.getElementById('fbStartNew');
   const keep = document.getElementById('fbKeepRetry');
+  document.getElementById('fbReceiptBack').textContent = FEEDBACK.RECEIPT_BACK;
+  keep.textContent = FEEDBACK.RECEIPT_RETURN;
   keep.hidden = true;
   keep.onclick = null;
   start.hidden = true;
   start.onclick = null;
+  const retiring = feedbackRetirements.get(mode);
+  if (retiring) {
+    await retiring;
+    if (gen !== feedbackGen) return;
+  }
   let receipt;
   try { receipt = await window.electronAPI.feedbackReceipt(type); } catch { /* Hold on read failure. */ }
   if (gen !== feedbackGen) return;
@@ -2586,7 +2607,7 @@ async function enterFeedbackForm(mode) {
   const accepted = receipt?.status === 'accepted' && !!receipt.requestId;
   const unsent = receipt?.status === 'unsent' && !!receipt.requestId;
   if (unsent) {
-    title.textContent = 'The service was busy. Your report was not sent. Retry the same report later or discard it to start a new one.';
+    title.textContent = FEEDBACK.RECEIPT_UNSENT;
     keep.hidden = false;
     keep.disabled = false;
     keep.onclick = () => {
@@ -2595,34 +2616,32 @@ async function enterFeedbackForm(mode) {
       showFeedbackEditor(mode);
     };
   } else {
-    title.textContent = accepted ? 'Your previous report was sent.' : 'Delivery is unconfirmed. Check with support before sending again.';
+    title.textContent = accepted ? FEEDBACK.RECEIPT_SENT : FEEDBACK.RECEIPT_HELD;
   }
   showSection('fbReceipt');
   title.focus();
   if (!accepted && !unsent) return;
-  start.textContent = unsent ? 'Discard and start new' : 'Start new report';
+  start.textContent = unsent ? FEEDBACK.RECEIPT_DISCARD : FEEDBACK.RECEIPT_NEW;
   start.hidden = false;
   start.disabled = false;
   start.onclick = async () => {
     if (gen !== feedbackGen || start.disabled) return;
     start.disabled = true;
-    let ok = false;
     keep.disabled = true;
-    try {
-      ok = unsent
-        ? await window.electronAPI.cancelFeedbackRetry(type, receipt.requestId)
-        : await window.electronAPI.acknowledgeFeedback(type, receipt.requestId);
-    } catch { /* Keep the receipt. */ }
+    const retiring = retireFeedbackDraft(mode, type, receipt).catch(() => false);
+    feedbackRetirements.set(mode, retiring);
+    const ok = await retiring;
+    feedbackRetirements.delete(mode);
     if (gen !== feedbackGen) return;
     if (ok !== true) {
       keep.hidden = true;
-      title.textContent = 'Could not start a new report. Go back and try again.';
+      title.textContent = FEEDBACK.RECEIPT_FAILED;
       start.hidden = true;
       title.focus();
       return;
     }
     start.onclick = null;
-    showFeedbackEditor(mode, true);
+    showFeedbackEditor(mode);
   };
 }
 
