@@ -17,7 +17,9 @@ electronSecurity.installIpcAllowlist(ipcMain);
 const elevation = require('./src/main/elevation');
 const elevCtl = elevation.createElevationController();
 const config = require('./src/main/config');
-const supportClient = require('./src/main/support-client');
+const supportClient = require('./src/main/support-client').createSupportClient({
+  stateDirectory: path.join(app.getPath('userData'), 'support-operations'),
+});
 const zoomDetect = require('./zoom-detect');
 const messages = require('./messages');
 const helperCred = require('./helper-credential');
@@ -5249,6 +5251,11 @@ ipcMain.handle('get-system-info', async () => {
 });
 
 // Local feature gate only: opening the form never contacts the service.
+ipcMain.handle('cancel-feedback-retry', (_event, type, requestId) =>
+  supportClient.cancelFeedbackRetry(type, requestId));
+ipcMain.handle('feedback-receipt', (_event, type) => supportClient.feedbackReceipt(type));
+ipcMain.handle('acknowledge-feedback', (_event, type, requestId) =>
+  supportClient.acknowledgeFeedback(type, requestId));
 ipcMain.handle('feedback-capabilities', () => supportClient.capabilities(config));
 
 // User-triggered submissions use one neutral, credential-free adapter.

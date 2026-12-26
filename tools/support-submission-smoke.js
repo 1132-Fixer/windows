@@ -104,6 +104,10 @@ async function run() {
     req.on('end', () => {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       calls.push({ method: req.method, path: req.url, headers: req.headers, body });
+      if (mode === 'limited') {
+        res.writeHead(429);
+        return res.end(JSON.stringify({ success: false, error: { code: 'rate_limited' } }));
+      }
       if (mode === 'drop') return req.socket.destroy();
       if (mode === 'timeout') return;
       if (mode === 'oversized') { res.writeHead(201); return res.end('x'.repeat(20000)); }
@@ -119,8 +123,17 @@ async function run() {
     assert.equal(url.protocol, 'https:');
     return http.request({ ...options, hostname: '127.0.0.1', port: address.port, path: url.pathname }, callback);
   };
-  const client = support.createSupportClient({ transportRequest, timeoutMs: 100 });
-  const submit = (opts = {}) => client.submitFeedback({ config, type: 'Contact', text: 'Please help with this repair.', version: '6.4.1', ...opts });
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'fixer-ops-'));
+  const fresh = () => support.createSupportClient({ transportRequest, timeoutMs: 100,
+    stateDirectory: fs.mkdtempSync(path.join(state, 'profile-')) });
+  let client = fresh();
+  let simulateNewForm = true;
+  const submit = async (opts = {}) => {
+    const type = opts.type || 'Contact';
+    const result = await client.submitFeedback({ config, type, text: 'Please help with this repair.', version: '6.4.1', ...opts });
+    if (simulateNewForm && result.success) assert.equal(client.acknowledgeFeedback(type, result.requestId), true);
+    return result;
+  };
 
   try {
     check(client.capabilities(config).screenshots, 'configured feature gate is local');
@@ -158,25 +171,25 @@ async function run() {
     check(calls.length === countBeforeInvalid, 'invalid content sends no request');
 
     for (const responseMode of ['wrong-id', 'malformed', 'unavailable', 'oversized', 'drop', 'timeout']) {
+      client = fresh();
       mode = responseMode;
       const count = calls.length;
       const result = await submit({ text: `Failure case ${responseMode}` });
       check(!result.success && result.error && !result.error.includes('secret server diagnostic'), `${responseMode} never claims Sent or exposes server text`);
       check(calls.length === count + 1, `${responseMode} has no automatic retry`);
     }
-    mode = 'unavailable';
-    await submit({ text: 'Same report after an ambiguous request.' });
+    client = fresh();
+    mode = 'limited';
+    await submit({ text: 'Same report after a rate limit.' });
     const failedId = calls.at(-1).body.requestId;
+    const beforeEdit = calls.length;
+    const edited = await submit({ text: 'Changed content' });
+    check(edited.error === FEEDBACK.DELIVERY_HELD && calls.length === beforeEdit, 'conflicting identity blocks a new submission');
     mode = 'ok';
-    await submit({ text: 'Same report after an ambiguous request.' });
-    check(calls.at(-1).body.requestId === failedId, 'explicit unchanged retry reuses temporary request ID');
-    await submit({ text: 'Same report after an ambiguous request.' });
-    check(calls.at(-1).body.requestId !== failedId, 'successful submission clears temporary retry ID');
-    mode = 'unavailable';
-    await submit({ text: 'Before edit' });
-    const beforeEdit = calls.at(-1).body.requestId;
-    await submit({ text: 'After edit' });
-    check(calls.at(-1).body.requestId !== beforeEdit, 'edited content starts a new submission');
+    check((await submit({ text: 'Same report after a rate limit.' })).success &&
+      calls.at(-1).body.requestId === failedId, 'explicit retry retains the rate-limited request ID');
+    await submit({ text: 'Same report after a rate limit.' });
+    check(calls.at(-1).body.requestId !== failedId, 'a new form after acknowledgement gets its own request ID');
     mode = 'timeout';
     const pending = submit({ text: 'In-flight report' });
     const duplicate = await submit({ text: 'In-flight report' });
@@ -185,6 +198,8 @@ async function run() {
 
     console.log('support-submission-smoke: renderer acknowledgement and draft preservation');
     const renderer = fs.readFileSync(path.join(root, 'renderer.js'), 'utf8');
+    client = fresh();
+    simulateNewForm = false;
     const fnStart = renderer.indexOf('async function submitFeedback(');
     const fnEnd = renderer.indexOf('// ============================================================\n// Support Report modal', fnStart);
     const elements = Object.fromEntries(['fbBugStatus', 'fbRatingStatus', 'fbContactStatus', 'fbBugSubmit', 'fbRatingSubmit', 'fbContactSubmit', 'fbBugText', 'fbContactText'].map(id => [id, { disabled: false, textContent: '', className: '', value: 'Draft remains here' }]));
@@ -215,7 +230,79 @@ async function run() {
     check(bridgeDiagnostics.length === 1 && bridgeDiagnostics[0] === undefined, 'a submission with no included report passes no diagnostics to the bridge');
     check(elements.fbBugText.disabled, 'submitted draft stays stable until the acknowledgement closes');
     closeTimers.shift()();
+    const receipt = calls.at(-1).body.requestId;
+    const choiceStart = renderer.indexOf('function showFeedbackEditor(');
+    const choiceEnd = renderer.indexOf("document.querySelectorAll('.fb-choice').forEach", choiceStart);
+    let section;
+    let ackCalls = 0;
+    const api = context.window.electronAPI;
+    const editorSource = renderer.slice(choiceStart, choiceEnd);
+    Object.assign(elements, {
+      fbReceiptTitle: { focus() {} }, fbStartNew: {}, fbKeepRetry: {}, fbAttachReport: {}, fbBugBack: { focus() {} }
+    });
+    Object.assign(context, { showSection: id => { section = id; }, clearScreenshot() {}, attachGen: 0,
+      attachedReport: null, attachReportBusy: false, feedbackMode: '' });
+    api.withdrawSupportAttachment = async () => {};
+    api.feedbackReceipt = async type => client.feedbackReceipt(type);
+    api.acknowledgeFeedback = async (type, id) => {
+      ackCalls++;
+      return client.acknowledgeFeedback(type, id);
+    };
+    vm.runInContext(editorSource, context);
+    const posted = calls.length; // Opening either receipt state must never submit.
+    await context.enterFeedbackForm('bug');
+    check(section === 'fbReceipt' && !elements.fbStartNew.hidden && ackCalls === 0 &&
+      client.feedbackReceipt('Bug Report').requestId === receipt, 'opening a sent form preserves its exact receipt');
+    context.feedbackGen++;
+    await elements.fbStartNew.onclick();
+    check(ackCalls === 0, 'stale Start new report cannot retire a receipt');
+    await context.enterFeedbackForm('bug');
+    await elements.fbStartNew.onclick();
+    check(section === 'fbBug' && elements.fbBugText.value === '' && ackCalls === 1 &&
+      client.feedbackReceipt('Bug Report').status === 'none' && calls.length === posted,
+      'only explicit Start new report acknowledges the exact ID without sending');
+    elements.fbBugText.value = 'Draft remains here';
+    elements.fbBugSubmit.disabled = false;
+    const bridge = api.submitFeedback;
+    let deliver;
+    let signal;
+    const ready = new Promise(resolve => { signal = resolve; });
+    api.submitFeedback = async (...args) => {
+      const result = await bridge(...args);
+      signal();
+      return new Promise(resolve => { deliver = () => resolve(result); });
+    };
+    const late = context.submitFeedback('Bug Report', 'Accepted while the form closes', 'fbBugStatus');
+    await ready;
+    context.feedbackGen++;
+    elements.fbBugStatus.textContent = '';
+    deliver();
+    await late;
+    api.submitFeedback = bridge;
+    check(elements.fbBugStatus.textContent === '' && closeTimers.length === 0, 'stale success leaves the closed modal alone');
+    await context.enterFeedbackForm('bug');
+    check(section === 'fbReceipt' && !elements.fbStartNew.hidden && ackCalls === 1 &&
+      calls.length === posted + 1, 'form entry recovers stale success without a second POST');
+    await elements.fbStartNew.onclick();
+    elements.fbBugText.value = 'Draft remains here';
+    elements.fbBugSubmit.disabled = false;
     check(!elements.fbBugText.disabled, 'form editors unlock after Sent closes');
+    mode = 'limited';
+    const refused = await submit({ type: 'Bug Report', text: elements.fbBugText.value });
+    const beforeCancel = calls.length;
+    check(refused.error === FEEDBACK.RATE_LIMITED, 'relay explicitly refused admission');
+    api.cancelFeedbackRetry = async (type, id) => client.cancelFeedbackRetry(type, id);
+    await context.enterFeedbackForm('bug');
+    check(!elements.fbKeepRetry.hidden && elements.fbStartNew.textContent === 'Discard and start new',
+      'confirmed refusal offers distinct keep and discard actions');
+    elements.fbKeepRetry.onclick();
+    check(section === 'fbBug' && elements.fbBugText.value === 'Draft remains here' &&
+      client.feedbackReceipt('Bug Report').status === 'unsent', 'return preserves draft and retry identity');
+    await context.enterFeedbackForm('bug');
+    await elements.fbStartNew.onclick();
+    check(section === 'fbBug' && !elements.fbBugText.value && calls.length === beforeCancel &&
+      client.feedbackReceipt('Bug Report').status === 'none', 'explicit discard resets only the unsent operation without POST');
+    elements.fbBugText.value = 'Draft remains here';
     mode = 'unavailable';
     await context.submitFeedback('Contact', 'Draft remains here', 'fbContactStatus');
     check(elements.fbContactStatus.className === 'fb-status err' && elements.fbContactSubmit.disabled === false && elements.fbBugText.value === 'Draft remains here', 'failed acknowledgement preserves draft and explicit retry');
@@ -223,6 +310,7 @@ async function run() {
     await context.submitFeedback('Contact', 'é'.repeat(60 * 1024), 'fbContactStatus');
     check(calls.length === beforeOversize && elements.fbContactStatus.textContent === FEEDBACK.TEXT_TOO_LARGE, 'renderer rejects oversize text visibly without truncation');
     mode = 'timeout';
+    client = fresh();
     const olderForm = context.submitFeedback('Contact', 'Older pending draft', 'fbContactStatus');
     context.feedbackGen = 2;
     elements.fbContactText.value = 'New draft after reopening the feedback dialog. Please keep this text.';
@@ -341,6 +429,7 @@ async function run() {
     check(!renderer.includes('4,000-character limit') && !renderer.includes('RATING_DATA:'), 'legacy truncation and hidden rating metadata are removed');
     check(FEEDBACK.SENT === 'Sent' && /ratings\.overall === 0/.test(renderer), 'rating requires the explicit Overall choice');
   } finally {
+    fs.rmSync(state, { recursive: true, force: true });
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
   }

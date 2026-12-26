@@ -2528,19 +2528,106 @@ exploreOverlay.addEventListener('keydown', (e) => {
 ['fbClose', 'fbBugCancel', 'fbRatingCancel', 'fbContactCancel'].forEach(id => {
   document.getElementById(id).addEventListener('click', closeFeedback);
 });
-['fbBugBack', 'fbRatingBack', 'fbContactBack'].forEach(id => {
+['fbBugBack', 'fbRatingBack', 'fbContactBack', 'fbReceiptBack'].forEach(id => {
   document.getElementById(id).addEventListener('click', returnToFeedbackChooser);
 });
-document.querySelectorAll('.fb-choice').forEach(el => {
-  const activate = () => {
-    feedbackMode = el.dataset.mode;
-    if      (feedbackMode === 'bug')     showSection('fbBug');
-    else if (feedbackMode === 'rating') {
-      showSection('fbRating');
-      if (ratings.overall === 0) document.getElementById('fbRatingStatus').textContent = FEEDBACK.RATING_REQUIRED;
+function showFeedbackEditor(mode, fresh = false) {
+  const section = { bug: 'fbBug', rating: 'fbRating', contact: 'fbContact' }[mode];
+  const editor = document.getElementById(section + 'Text');
+  if (fresh) {
+    editor.value = '';
+    const status = document.getElementById(section + 'Status');
+    status.textContent = '';
+    status.className = 'fb-status';
+    document.getElementById(section + 'Submit').disabled = true;
+    if (mode === 'bug') {
+      attachGen++;
+      attachedReport = null;
+      attachReportBusy = false;
+      window.electronAPI.withdrawSupportAttachment().catch(() => {});
+      const attach = document.getElementById('fbAttachReport');
+      attach.disabled = false;
+      attach.textContent = FEEDBACK.REPORT_INCLUDE;
+      clearScreenshot();
+    } else if (mode === 'rating') {
+      Object.keys(ratings).forEach(key => { ratings[key] = 0; });
+      document.querySelectorAll('.fb-rating-btns').forEach(group => {
+        group.querySelectorAll('.fb-rating-btn').forEach((btn, index) => {
+          btn.classList.remove('selected');
+          btn.setAttribute('aria-checked', 'false');
+          btn.tabIndex = index === 0 ? 0 : -1;
+        });
+      });
     }
-    else if (feedbackMode === 'contact') showSection('fbContact');
+  }
+  showSection(section);
+  if (mode === 'rating' && ratings.overall === 0) {
+    document.getElementById('fbRatingStatus').textContent = FEEDBACK.RATING_REQUIRED;
+  }
+  document.getElementById(section + 'Back').focus();
+}
+
+async function enterFeedbackForm(mode) {
+  const type = { bug: 'Bug Report', rating: 'User Rating', contact: 'Contact' }[mode];
+  if (!type) return;
+  const gen = ++feedbackGen;
+  feedbackMode = mode;
+  const title = document.getElementById('fbReceiptTitle');
+  const start = document.getElementById('fbStartNew');
+  const keep = document.getElementById('fbKeepRetry');
+  keep.hidden = true;
+  keep.onclick = null;
+  start.hidden = true;
+  start.onclick = null;
+  let receipt;
+  try { receipt = await window.electronAPI.feedbackReceipt(type); } catch { /* Hold on read failure. */ }
+  if (gen !== feedbackGen) return;
+  if (receipt?.status === 'none') return showFeedbackEditor(mode);
+  const accepted = receipt?.status === 'accepted' && !!receipt.requestId;
+  const unsent = receipt?.status === 'unsent' && !!receipt.requestId;
+  if (unsent) {
+    title.textContent = 'The service was busy. Your report was not sent. Retry the same report later or discard it to start a new one.';
+    keep.hidden = false;
+    keep.disabled = false;
+    keep.onclick = () => {
+      if (gen !== feedbackGen || keep.disabled) return;
+      start.onclick = null;
+      showFeedbackEditor(mode);
+    };
+  } else {
+    title.textContent = accepted ? 'Your previous report was sent.' : 'Delivery is unconfirmed. Check with support before sending again.';
+  }
+  showSection('fbReceipt');
+  title.focus();
+  if (!accepted && !unsent) return;
+  start.textContent = unsent ? 'Discard and start new' : 'Start new report';
+  start.hidden = false;
+  start.disabled = false;
+  start.onclick = async () => {
+    if (gen !== feedbackGen || start.disabled) return;
+    start.disabled = true;
+    let ok = false;
+    keep.disabled = true;
+    try {
+      ok = unsent
+        ? await window.electronAPI.cancelFeedbackRetry(type, receipt.requestId)
+        : await window.electronAPI.acknowledgeFeedback(type, receipt.requestId);
+    } catch { /* Keep the receipt. */ }
+    if (gen !== feedbackGen) return;
+    if (ok !== true) {
+      keep.hidden = true;
+      title.textContent = 'Could not start a new report. Go back and try again.';
+      start.hidden = true;
+      title.focus();
+      return;
+    }
+    start.onclick = null;
+    showFeedbackEditor(mode, true);
   };
+}
+
+document.querySelectorAll('.fb-choice').forEach(el => {
+  const activate = () => enterFeedbackForm(el.dataset.mode);
   el.addEventListener('click', activate);
   el.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); }
