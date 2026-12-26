@@ -13,6 +13,17 @@ const { FEEDBACK } = require('../messages');
 
 async function child(stateDirectory, mode, variant) {
   const calls = [];
+  if (mode === 'replay') {
+    require('node:crypto').randomUUID = () => { throw new Error('unexpected new UUID during replay'); };
+  }
+  if (mode === 'accepted-crash') {
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      rename(from, to);
+      // Exit after the durable transition but before submitFeedback can return to IPC.
+      if (to.endsWith('.accepted')) process.exit(73);
+    };
+  }
   const client = createSupportClient({ stateDirectory, transportRequest(url, options, done) {
     const req = new EventEmitter();
     req.destroy = () => {};
@@ -30,6 +41,10 @@ async function child(stateDirectory, mode, variant) {
     };
     return req;
   } });
+  if (mode === 'ack') {
+    console.log(JSON.stringify({ acknowledged: client.acknowledgeFeedback('Bug Report', variant), calls }));
+    return;
+  }
   const result = await client.submitFeedback({
     type: 'Bug Report', text: variant === 'edit' ? 'Different report' : 'Private sample',
     config: { FEEDBACK_PROXY_URL: variant === 'route' ? 'https://other.invalid' : 'https://fixture.invalid' },
@@ -45,13 +60,44 @@ function run() {
     const response = spawnSync(process.execPath, [__filename, path.join(root, name), mode, variant],
       { windowsHide: true, timeout: 10000, encoding: 'utf8' });
     launches++;
-    assert.equal(response.status, mode === 'crash' ? 72 : 0, response.stderr);
-    if (mode !== 'crash') return JSON.parse(response.stdout);
+    const expected = mode === 'crash' ? 72 : mode === 'accepted-crash' ? 73 : 0;
+    assert.equal(response.status, expected, response.stderr);
+    if (expected === 0) return JSON.parse(response.stdout);
   }
   function held(name, variant) {
     assert.deepEqual(attempt(name, 'ok', variant), { result: { success: false, error: FEEDBACK.DELIVERY_HELD }, calls: [] });
   }
   try {
+    for (const name of ['direct', 'after-limit']) {
+      const prior = name === 'after-limit' ? attempt(name, 'limit').calls[0] : null;
+      attempt(name, 'accepted-crash');
+      const folder = path.join(root, name);
+      const receipt = path.join(folder, 'bug.accepted');
+      assert.deepEqual(fs.readdirSync(folder), ['bug.accepted']);
+      const raw = fs.readFileSync(receipt, 'utf8');
+      const { requestId, digest } = JSON.parse(raw);
+      assert.match(digest, /^[a-f0-9]{64}$/);
+      assert.equal(raw, JSON.stringify({ requestId, digest }));
+      if (prior) assert.equal(requestId, prior);
+      held(name, 'edit');
+      held(name, 'route');
+      const replay = { result: { success: true, requestId }, calls: [] };
+      assert.deepEqual(attempt(name, 'replay'), replay);
+      assert.deepEqual(attempt(name, 'ack', require('node:crypto').randomUUID()), { acknowledged: false, calls: [] });
+      assert.deepEqual(attempt(name, 'ok'), replay);
+      assert.equal(fs.readFileSync(receipt, 'utf8'), raw);
+      assert.deepEqual(attempt(name, 'ack', requestId), { acknowledged: true, calls: [] });
+      const next = attempt(name, 'ok');
+      assert.equal(next.result.success, true);
+      assert.equal(next.calls.length, 1);
+      assert.notEqual(next.calls[0], requestId);
+      assert.equal(attempt(name, 'ack', requestId).acknowledged, false);
+      assert.deepEqual(attempt(name, 'ok'), { result: next.result, calls: [] });
+    }
+    if (process.argv[2] === '--accepted-crash-only') {
+      console.log('accepted-crash: passed in ' + launches + ' separate client processes');
+      return;
+    }
     const first = attempt('retry', 'limit');
     assert.equal(first.result.error, FEEDBACK.RATE_LIMITED);
     assert.equal(first.calls.length, 1);
@@ -68,7 +114,10 @@ function run() {
     const accepted = attempt('retry', 'ok');
     assert.equal(accepted.result.success, true);
     assert.deepEqual(accepted.calls, first.calls);
-    assert.deepEqual(fs.readdirSync(path.dirname(record)), []);
+    assert.equal(accepted.result.requestId, first.calls[0]);
+    assert.deepEqual(fs.readdirSync(path.dirname(record)), ['bug.accepted']);
+    assert.equal(fs.readFileSync(path.join(root, 'retry', 'bug.accepted'), 'utf8'), raw);
+    assert.deepEqual(attempt('retry', 'ok'), { result: accepted.result, calls: [] });
     for (const mode of ['crash', 'wrong', 'ambiguous']) {
       const response = attempt(mode, mode);
       if (response) {
@@ -78,6 +127,7 @@ function run() {
       held(mode);
       held(mode, 'edit');
     }
+    assert.equal(attempt('retry', 'ack', first.calls[0]).acknowledged, true);
     fs.writeFileSync(record, '{');
     held('retry');
     assert.equal(fs.readFileSync(record, 'utf8'), '{');
@@ -86,5 +136,5 @@ function run() {
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
-if (process.argv[2]) child(...process.argv.slice(2)).catch(error => { console.error(error); process.exitCode = 1; });
+if (process.argv[2] && process.argv[2] !== '--accepted-crash-only') child(...process.argv.slice(2)).catch(error => { console.error(error); process.exitCode = 1; });
 else run();

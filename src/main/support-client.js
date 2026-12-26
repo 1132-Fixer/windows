@@ -168,13 +168,14 @@ function createSupportClient({ stateDirectory, transportRequest = https.request,
       return { success: false, error: FEEDBACK.DELIVERY_HELD };
     }
     const { requestId } = operation;
+    if (operation.alreadyAccepted) return { success: true, requestId };
     activeTypes.add(type);
     try {
       const body = Buffer.from(JSON.stringify({ requestId, ...payload }));
       const result = await request(url, body, requestId, transportRequest, deadline);
       if (result.status === 201 && result.json && result.json.success === true && result.json.requestId === requestId) {
         operation.accepted();
-        return { success: true };
+        return { success: true, requestId };
       }
       // Only the relay's explicit pre-admission limit proves no delivery.
       if (result.status === 429 && result.json?.success === false &&
@@ -190,7 +191,14 @@ function createSupportClient({ stateDirectory, transportRequest = https.request,
     }
   }
 
-  return { capabilities, submitFeedback };
+  function acknowledgeFeedback(type, requestId) {
+    try {
+      return require('./support-operation').acknowledge(stateDirectory, type, requestId);
+    } catch {
+      return false;
+    }
+  }
+  return { capabilities, submitFeedback, acknowledgeFeedback };
 }
 
 module.exports = {

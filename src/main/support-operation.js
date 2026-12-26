@@ -8,6 +8,36 @@ const { randomUUID } = require('node:crypto');
 const forms = new Map([['Bug Report', 'bug'], ['Contact', 'contact'], ['User Rating', 'rating']]);
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
+function record(file) {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return null;
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 256) throw new Error('invalid_support_record');
+  const raw = fs.readFileSync(file, 'utf8');
+  const { requestId, digest } = JSON.parse(raw);
+  if (typeof requestId !== 'string' || !uuid.test(requestId) ||
+      typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) ||
+      raw !== JSON.stringify({ requestId, digest })) throw new Error('invalid_support_record');
+  return { requestId, digest };
+}
+
+// Only a new form opened after Sent can retire this exact accepted operation.
+// Use the same exclusive reservation so a late acknowledgement cannot delete a newer receipt.
+function acknowledge(directory, type, requestId) {
+  if (!forms.has(type) || typeof requestId !== 'string' || !uuid.test(requestId)) return false;
+  const folder = fs.lstatSync(directory);
+  if (!folder.isDirectory() || folder.isSymbolicLink()) return false;
+  const base = path.join(directory, forms.get(type));
+  const pending = base + '.pending';
+  fs.closeSync(fs.openSync(pending, 'wx', 0o600));
+  try {
+    if (record(base + '.accepted')?.requestId !== requestId || record(base + '.retry')) return false;
+    fs.unlinkSync(base + '.accepted');
+    return true;
+  } finally {
+    fs.unlinkSync(pending);
+  }
+}
+
 function reserve(directory, type, digest) {
   if (!path.isAbsolute(directory) || !forms.has(type) || !/^[a-f0-9]{64}$/.test(digest)) {
     throw new Error('invalid_support_operation');
@@ -17,25 +47,24 @@ function reserve(directory, type, digest) {
   if (!folder.isDirectory() || folder.isSymbolicLink()) throw new Error('unsafe_support_directory');
   const base = path.join(directory, forms.get(type));
   const pending = base + '.pending';
+  const accepted = base + '.accepted';
   const retry = base + '.retry';
   const fd = fs.openSync(pending, 'wx', 0o600);
   let requestId;
   let previous;
+  let receipt;
   try {
-    previous = fs.lstatSync(retry, { throwIfNoEntry: false });
-    if (previous) {
-      if (!previous.isFile() || previous.isSymbolicLink() || previous.size > 256) {
-        throw new Error('invalid_support_record');
-      }
-      const raw = fs.readFileSync(retry, 'utf8');
-      requestId = JSON.parse(raw).requestId;
-      if (typeof requestId !== 'string' || !uuid.test(requestId) ||
-          raw !== JSON.stringify({ requestId, digest })) throw new Error('support_identity_conflict');
-    } else {
-      requestId = randomUUID();
+    previous = record(retry);
+    receipt = record(accepted);
+    const saved = receipt || previous;
+    if ((receipt && previous) || (saved && saved.digest !== digest)) {
+      throw new Error('support_identity_conflict');
     }
-    fs.writeFileSync(fd, JSON.stringify({ requestId, digest }));
-    fs.fsyncSync(fd);
+    if (!receipt) {
+      requestId = previous?.requestId ?? randomUUID();
+      fs.writeFileSync(fd, JSON.stringify({ requestId, digest }));
+      fs.fsyncSync(fd);
+    }
   } catch (error) {
     // No transport has started. Preserve any prior retry record.
     fs.closeSync(fd);
@@ -43,11 +72,16 @@ function reserve(directory, type, digest) {
     throw error;
   }
   fs.closeSync(fd);
+  if (receipt) {
+    fs.unlinkSync(pending);
+    return { requestId: receipt.requestId, alreadyAccepted: true };
+  }
   return {
     requestId,
     accepted() {
+      // Promote the flushed reservation atomically. Never open a gap without a marker.
       if (previous) fs.unlinkSync(retry);
-      fs.unlinkSync(pending);
+      fs.renameSync(pending, accepted);
     },
     refusedBeforeDelivery() {
       // A second explicit rate refusal leaves the original retry identity intact.
@@ -57,4 +91,4 @@ function reserve(directory, type, digest) {
   };
 }
 
-module.exports = { reserve };
+module.exports = { reserve, acknowledge };

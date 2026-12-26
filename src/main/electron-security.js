@@ -59,6 +59,7 @@ const IPC_INVOKE_CHANNELS = Object.freeze([
   'window-minimize',
   'window-maximize',
   'quit-app',
+  'acknowledge-feedback',
   'submit-feedback',
   'feedback-capabilities',
   'get-version',
@@ -131,6 +132,7 @@ function exploreDestinationUrl(key) {
 
 const IPC_SCHEMAS = Object.freeze({
   'user-activity': { args: ['activity-kind'] },
+  'acknowledge-feedback': { args: ['feedback-type', 'feedback-request-id'] },
   'submit-feedback': { args: ['feedback-type', 'feedback-text', 'screenshot?', 'feedback-rating?', 'diagnostics?'] },
   'copy-support-report': { args: ['report-id'] },
   'release-support-report': { args: ['report-id'] },
@@ -345,6 +347,9 @@ function coerceArg(kind, value) {
         return { ok: false, reason: 'destination not allowed' };
       }
       return { ok: true, value };
+    case 'feedback-request-id':
+      return typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value)
+        ? { ok: true, value } : { ok: false, reason: 'invalid feedback request ID' };
     case 'feedback-type':
       if (typeof value !== 'string' || !FEEDBACK_TYPES.includes(value)) {
         return { ok: false, reason: 'type not allowed' };
@@ -442,6 +447,9 @@ function validateInvoke(channel, args) {
     const coerced = coerceArg(kind, value);
     if (!coerced.ok) return { ok: false, reason: `arg ${i}: ${coerced.reason}` };
     out.push(coerced.value);
+  }
+  if (channel === 'acknowledge-feedback' && incoming.length !== schema.args.length) {
+    return { ok: false, reason: 'unexpected feedback receipt argument' };
   }
   if (channel === 'submit-feedback') {
     if (incoming.length > schema.args.length || (out[0] !== 'Bug Report' && (out[2] || out[4]))) {

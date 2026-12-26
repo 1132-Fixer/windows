@@ -69,6 +69,11 @@ console.log('electron-security-smoke: IPC allowlist rejects');
   const okFeedback = es.validateInvoke('submit-feedback', ['Bug Report', 'camera is black', undefined]);
   check(okFeedback.ok === true && okFeedback.args[0] === 'Bug Report', 'submit-feedback accepts catalog type');
 
+  const receiptId = require('node:crypto').randomUUID();
+  check(es.validateInvoke('acknowledge-feedback', ['Contact', receiptId]).ok, 'receipt allows exact form and UUID');
+  for (const args of [['Contact'], ['Contact', 'bad'], ['Other', receiptId], ['Contact', receiptId, 'extra']]) {
+    check(!es.validateInvoke('acknowledge-feedback', args).ok, 'receipt rejects missing, invalid or extra arguments');
+  }
   const badShot = es.validateInvoke('submit-feedback', ['Bug Report', 'camera is black', { bytes: [1, 2, 3], mediaType: 'application/x-msdownload' }]);
   check(badShot.ok === false && /mediaType/.test(badShot.reason), 'submit-feedback rejects non-image screenshot');
 

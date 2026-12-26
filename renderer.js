@@ -2093,6 +2093,7 @@ let feedbackMode = '';
 let releaseFeedbackTrap = null;
 let feedbackGen = 0;
 const feedbackSending = new Set();
+const feedbackReceipts = new Map();
 const feedbackEditorLocks = new WeakMap();
 
 function showSection(id) {
@@ -2534,6 +2535,14 @@ exploreOverlay.addEventListener('keydown', (e) => {
 document.querySelectorAll('.fb-choice').forEach(el => {
   const activate = () => {
     feedbackMode = el.dataset.mode;
+    // Only an explicit new form choice after Sent retires the saved receipt.
+    const type = { bug: 'Bug Report', rating: 'User Rating', contact: 'Contact' }[feedbackMode];
+    const receipt = feedbackReceipts.get(type);
+    if (receipt) {
+      window.electronAPI.acknowledgeFeedback(type, receipt).then(ok => {
+        if (ok && feedbackReceipts.get(type) === receipt) feedbackReceipts.delete(type);
+      }).catch(() => {}); // Leave the receipt in place if the main process cannot verify it.
+    }
     if      (feedbackMode === 'bug')     showSection('fbBug');
     else if (feedbackMode === 'rating') {
       showSection('fbRating');
@@ -2942,6 +2951,7 @@ async function submitFeedback(type, text, statusId, screenshot, rating, report) 
       statusEl.textContent = FEEDBACK.SENT;
       statusEl.className = 'fb-status ok';
       revealFeedbackStatus(statusEl);
+      feedbackReceipts.set(type, result.requestId);
       awaitingClose = true;
       setTimeout(() => {
         if (gen === feedbackGen) closeFeedback();

@@ -5251,6 +5251,8 @@ ipcMain.handle('get-system-info', async () => {
 });
 
 // Local feature gate only: opening the form never contacts the service.
+ipcMain.handle('acknowledge-feedback', (_event, type, requestId) =>
+  supportClient.acknowledgeFeedback(type, requestId));
 ipcMain.handle('feedback-capabilities', () => supportClient.capabilities(config));
 
 // User-triggered submissions use one neutral, credential-free adapter.

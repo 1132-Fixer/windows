@@ -127,7 +127,13 @@ async function run() {
   const fresh = () => support.createSupportClient({ transportRequest, timeoutMs: 100,
     stateDirectory: fs.mkdtempSync(path.join(state, 'profile-')) });
   let client = fresh();
-  const submit = (opts = {}) => client.submitFeedback({ config, type: 'Contact', text: 'Please help with this repair.', version: '6.4.1', ...opts });
+  let simulateNewForm = true;
+  const submit = async (opts = {}) => {
+    const type = opts.type || 'Contact';
+    const result = await client.submitFeedback({ config, type, text: 'Please help with this repair.', version: '6.4.1', ...opts });
+    if (simulateNewForm && result.success) assert.equal(client.acknowledgeFeedback(type, result.requestId), true);
+    return result;
+  };
 
   try {
     check(client.capabilities(config).screenshots, 'configured feature gate is local');
@@ -183,7 +189,7 @@ async function run() {
     check((await submit({ text: 'Same report after a rate limit.' })).success &&
       calls.at(-1).body.requestId === failedId, 'explicit retry retains the rate-limited request ID');
     await submit({ text: 'Same report after a rate limit.' });
-    check(calls.at(-1).body.requestId !== failedId, 'confirmed acceptance clears the retry record');
+    check(calls.at(-1).body.requestId !== failedId, 'a new form after acknowledgement gets its own request ID');
     mode = 'timeout';
     const pending = submit({ text: 'In-flight report' });
     const duplicate = await submit({ text: 'In-flight report' });
@@ -193,6 +199,7 @@ async function run() {
     console.log('support-submission-smoke: renderer acknowledgement and draft preservation');
     const renderer = fs.readFileSync(path.join(root, 'renderer.js'), 'utf8');
     client = fresh();
+    simulateNewForm = false;
     const fnStart = renderer.indexOf('async function submitFeedback(');
     const fnEnd = renderer.indexOf('// ============================================================\n// Support Report modal', fnStart);
     const elements = Object.fromEntries(['fbBugStatus', 'fbRatingStatus', 'fbContactStatus', 'fbBugSubmit', 'fbRatingSubmit', 'fbContactSubmit', 'fbBugText', 'fbContactText'].map(id => [id, { disabled: false, textContent: '', className: '', value: 'Draft remains here' }]));
@@ -204,7 +211,7 @@ async function run() {
     const context = {
       FEEDBACK, FEEDBACK_FALLBACK: FEEDBACK.FAILED, FEEDBACK_NETWORK: FEEDBACK.NETWORK,
       FEEDBACK_TEXT_MAX_BYTES: support.TEXT_MAX_BYTES, TextEncoder, feedbackGen: 1,
-      feedbackSending: new Set(),
+      feedbackSending: new Set(), feedbackReceipts: new Map(),
       feedbackEditorLocks: new WeakMap(),
       SUBMIT_BTN_FOR_STATUS: { fbBugStatus: 'fbBugSubmit', fbRatingStatus: 'fbRatingSubmit', fbContactStatus: 'fbContactSubmit' },
       document: { getElementById: id => elements[id] },
@@ -223,6 +230,20 @@ async function run() {
     check(bridgeDiagnostics.length === 1 && bridgeDiagnostics[0] === undefined, 'a submission with no included report passes no diagnostics to the bridge');
     check(elements.fbBugText.disabled, 'submitted draft stays stable until the acknowledgement closes');
     closeTimers.shift()();
+    const receipt = context.feedbackReceipts.get('Bug Report');
+    check(receipt === calls.at(-1).body.requestId, 'automatic close retains the receipt');
+    const choiceStart = renderer.indexOf("document.querySelectorAll('.fb-choice').forEach");
+    const choiceEnd = renderer.indexOf("document.querySelectorAll('.fb-rating-btns')", choiceStart);
+    let choose;
+    context.document.querySelectorAll = () => [{ dataset: { mode: 'bug' }, addEventListener(event, fn) {
+      if (event === 'click') choose = fn;
+    } }];
+    context.showSection = () => {};
+    context.window.electronAPI.acknowledgeFeedback = async (type, id) => client.acknowledgeFeedback(type, id);
+    vm.runInContext(renderer.slice(choiceStart, choiceEnd), context);
+    choose();
+    await new Promise(resolve => setImmediate(resolve));
+    check(!context.feedbackReceipts.has('Bug Report'), 'explicit form choice retires the exact receipt');
     check(!elements.fbBugText.disabled, 'form editors unlock after Sent closes');
     mode = 'unavailable';
     await context.submitFeedback('Contact', 'Draft remains here', 'fbContactStatus');
@@ -271,7 +292,7 @@ async function run() {
       const formContext = {
         FEEDBACK, FEEDBACK_FALLBACK: FEEDBACK.FAILED, FEEDBACK_NETWORK: FEEDBACK.NETWORK,
         FEEDBACK_TEXT_MAX_BYTES: support.TEXT_MAX_BYTES, TextEncoder, feedbackGen: 1, feedbackMode: 'bug',
-        feedbackSending: new Set(), feedbackEditorLocks: new WeakMap(), ratings: { overall: 5 },
+        feedbackSending: new Set(), feedbackReceipts: new Map(), feedbackEditorLocks: new WeakMap(), ratings: { overall: 5 },
         SUBMIT_BTN_FOR_STATUS: { fbBugStatus: 'fbBugSubmit' },
         document: {
           getElementById: id => localElements[id],
