@@ -124,8 +124,8 @@ async function run() {
     return http.request({ ...options, hostname: '127.0.0.1', port: address.port, path: url.pathname }, callback);
   };
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'fixer-ops-'));
-  const fresh = () => support.createSupportClient({ transportRequest, timeoutMs: 100,
-    stateDirectory: fs.mkdtempSync(path.join(state, 'profile-')) });
+  const fresh = (stateDirectory = fs.mkdtempSync(path.join(state, 'profile-'))) =>
+    support.createSupportClient({ transportRequest, timeoutMs: 100, stateDirectory });
   let client = fresh();
   let simulateNewForm = true;
   const submit = async (opts = {}) => {
@@ -348,9 +348,29 @@ async function run() {
     await Promise.all([cancelling, reopening]);
     check(section === 'fbBug' && !elements.fbBugText.value && calls.length === beforeCancel &&
       client.feedbackReceipt('Bug Report').status === 'none', 'explicit discard resets only the unsent operation without POST');
+    const restartProfile = fs.mkdtempSync(path.join(state, 'restart-'));
+    client = fresh(restartProfile);
+    const unsentContact = await submit({ type: 'Contact', text: 'An unsent draft that was present before restart.' });
+    assert.equal(unsentContact.error, FEEDBACK.RATE_LIMITED);
+    const beforeReopen = calls.length;
+    const unsentId = client.feedbackReceipt('Contact').requestId;
+    client = fresh(restartProfile);
+    elements.fbContactText.value = '';
+    await context.enterFeedbackForm('contact');
+    check(section === 'fbReceipt' && elements.fbKeepRetry.hidden && elements.fbKeepRetry.onclick === null &&
+      elements.fbReceiptTitle.textContent === FEEDBACK.RECEIPT_UNSENT_NO_DRAFT &&
+      elements.fbStartNew.textContent === 'Start a new report' && !!unsentId &&
+      client.feedbackReceipt('Contact').requestId === unsentId && calls.length === beforeReopen,
+      'after restart an unsent receipt with no Contact draft offers only explicit retirement');
+    api.cancelFeedbackRetry = cancel;
+    await elements.fbStartNew.onclick();
+    check(section === 'fbContact' && !elements.fbContactText.value && calls.length === beforeReopen &&
+      client.feedbackReceipt('Contact').status === 'none', 'starting a new Contact report retires the unsent receipt without POST');
     elements.fbBugText.value = 'Draft remains here';
+    elements.fbContactText.value = 'Please keep this new Contact draft after a failed submission.';
+    elements.fbContactSubmit.disabled = false;
     mode = 'unavailable';
-    await context.submitFeedback('Contact', 'Draft remains here', 'fbContactStatus');
+    await context.submitFeedback('Contact', elements.fbContactText.value, 'fbContactStatus');
     check(elements.fbContactStatus.className === 'fb-status err' && elements.fbContactSubmit.disabled === false && elements.fbBugText.value === 'Draft remains here', 'failed acknowledgement preserves draft and explicit retry');
     const beforeOversize = calls.length;
     await context.submitFeedback('Contact', 'é'.repeat(60 * 1024), 'fbContactStatus');

@@ -2606,7 +2606,12 @@ async function enterFeedbackForm(mode) {
   if (receipt?.status === 'none') return showFeedbackEditor(mode);
   const accepted = receipt?.status === 'accepted' && !!receipt.requestId;
   const unsent = receipt?.status === 'unsent' && !!receipt.requestId;
-  if (unsent) {
+  const hasDraft = unsent && (
+    !!document.getElementById(feedbackSections[mode] + 'Text').value.trim() ||
+    (mode === 'bug' && (attachedReport !== null || bugScreenshot !== null)) ||
+    (mode === 'rating' && Object.values(ratings).some(value => value > 0))
+  );
+  if (hasDraft) {
     title.textContent = FEEDBACK.RECEIPT_UNSENT;
     keep.hidden = false;
     keep.disabled = false;
@@ -2616,12 +2621,13 @@ async function enterFeedbackForm(mode) {
       showFeedbackEditor(mode);
     };
   } else {
-    title.textContent = accepted ? FEEDBACK.RECEIPT_SENT : FEEDBACK.RECEIPT_HELD;
+    title.textContent = unsent ? FEEDBACK.RECEIPT_UNSENT_NO_DRAFT
+      : accepted ? FEEDBACK.RECEIPT_SENT : FEEDBACK.RECEIPT_HELD;
   }
   showSection('fbReceipt');
   title.focus();
   if (!accepted && !unsent) return;
-  start.textContent = unsent ? FEEDBACK.RECEIPT_DISCARD : FEEDBACK.RECEIPT_NEW;
+  start.textContent = hasDraft ? FEEDBACK.RECEIPT_DISCARD : FEEDBACK.RECEIPT_NEW;
   start.hidden = false;
   start.disabled = false;
   start.onclick = async () => {

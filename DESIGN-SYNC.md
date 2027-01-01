@@ -131,9 +131,11 @@ and, when available, the request ID. It receives no digest.
   or damaged records for reconciliation. Navigation cannot clear them.
 - **Unsent.** Only an explicit rate limit refusal before delivery permits
   retry. **Return to form** keeps the draft. An unchanged retry uses the
-  same ID. **Discard and start new** cancels only that unsent request.
+  same ID. **Discard and start new** cancels only that unsent request. If
+  the draft is gone, the form explains the unsent outcome and offers
+  **Start a new report** to cancel that request and open a blank form.
 - **Accepted.** Keep the receipt across restarts. A matching submission
-  returns the saved success without a new request. **Start new report**
+  returns the saved success without a new request. **Start a new report**
   retires only the matching accepted receipt.
 
 After either explicit retirement succeeds, clear that form's old text,
